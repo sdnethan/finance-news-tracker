@@ -6,12 +6,53 @@ critical = ["紧急","暴跌","战争","违约","破产","emergency","crash","wa
 major = ["加息","降息","美联储","央行","fed","rate cut","rate hike","opec","cpi","非农","新高","record high"]
 
 [feeds]
-"Cointelegraph" = "https://cointelegraph.com/rss"
+# 综合财经与股票市场
+"中国新闻网 · 财经" = "https://www.chinanews.com.cn/rss/finance.xml"
+"香港电台 · 财经" = "https://rthk.hk/rthk/news/rss/c_expressnews_cfinance.xml"
+"FT 中文网" = "https://www.ftchinese.com/rss/feed"
+"南华早报 · 商业" = "https://www.scmp.com/rss/92/feed"
 "BBC Business" = "https://feeds.bbci.co.uk/news/business/rss.xml"
 "CNBC" = "https://www.cnbc.com/id/100003114/device/rss/rss.html"
-"CoinDesk" = "https://www.coindesk.com/arc/outboundfeeds/rss/"
+"CNBC · 金融" = "https://www.cnbc.com/id/10000664/device/rss/rss.html"
 "MarketWatch" = "https://feeds.content.dowjones.io/public/rss/mw_topstories"
-"中国新闻网 · 财经" = "https://www.chinanews.com.cn/rss/finance.xml"
+"Financial Times · 市场" = "https://www.ft.com/markets?format=rss"
+"Nasdaq · 股票" = "https://www.nasdaq.com/feed/rssoutbound?category=Stocks"
+"Investing.com · 股市" = "https://www.investing.com/rss/news_25.rss"
+
+# 加密资产
+"PANews" = "https://www.panewslab.com/rss.xml"
+"Cointelegraph" = "https://cointelegraph.com/rss"
+"CoinDesk" = "https://www.coindesk.com/arc/outboundfeeds/rss/"
+"Bitcoin Magazine" = "https://bitcoinmagazine.com/feed"
+"Decrypt" = "https://decrypt.co/feed"
+"以太坊基金会" = "https://blog.ethereum.org/feed.xml"
+
+# 能源与商品期货
+"CNBC · 能源" = "https://www.cnbc.com/id/19836768/device/rss/rss.html"
+"OilPrice · 原油" = "https://oilprice.com/rss/main"
+"美国 EIA · 能源" = "https://www.eia.gov/rss/todayinenergy.xml"
+"Investing.com · 商品期货" = "https://www.investing.com/rss/news_11.rss"
+
+# 央行、监管与宏观经济
+"美联储 · 货币政策" = "https://www.federalreserve.gov/feeds/press_monetary.xml"
+"美联储 · 演讲" = "https://www.federalreserve.gov/feeds/speeches.xml"
+"美国 SEC · 公告" = "https://www.sec.gov/news/pressreleases.rss"
+"欧洲央行" = "https://www.ecb.europa.eu/rss/press.html"
+"日本央行" = "https://www.boj.or.jp/en/rss/whatsnew.xml"
+"英格兰银行" = "https://www.bankofengland.co.uk/rss/news"
+"Investing.com · 经济新闻" = "https://www.investing.com/rss/news_14.rss"
+"Investing.com · 外汇" = "https://www.investing.com/rss/news_1.rss"
+
+# Google 新闻聚合（含转载）
+"Google 新闻 · A股" = "https://news.google.com/rss/search?q=A股+沪深&hl=zh-CN&gl=CN&ceid=CN:zh-Hans"
+"Google 新闻 · 港股" = "https://news.google.com/rss/search?q=港股+恒生指数&hl=zh-HK&gl=HK&ceid=HK:zh-Hant"
+"Google 新闻 · 财联社" = "https://news.google.com/rss/search?q=site:cls.cn+when:3d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans"
+"Google 新闻 · 股指期货" = "https://news.google.com/rss/search?q=股指期货+when:7d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans"
+"Google 新闻 · 商品期货" = "https://news.google.com/rss/search?q=商品期货+when:7d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans"
+"Google 新闻 · 布伦特原油" = "https://news.google.com/rss/search?q=布伦特原油+when:7d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans"
+"Google 新闻 · 央行政策" = "https://news.google.com/rss/search?q=中国人民银行+货币政策+when:7d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans"
+"Google 新闻 · 华尔街见闻关键词" = "https://news.google.com/rss/search?q=华尔街见闻+when:7d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans"
+"Google 新闻 · 美股" = "https://news.google.com/rss/search?q=美股+纳指+when:7d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans"
 
 [categories]
 "股市" = ["股票","股市","上市","股价","财报","stock","stocks","shares","equities","ipo","美联储","fed","federal reserve"]
