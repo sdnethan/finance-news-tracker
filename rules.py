@@ -52,11 +52,25 @@ def sublabels(text, tags, assets):
     return labels
 
 
+def futures_clauses(text):
+    # A bare commodity before a comma shares the following list's qualifier.
+    words = tuple(word for terms in COMMODITIES.values() for word in terms)
+    for sentence in re.split(r"[；;。！？!?\n]|(?<!\d)\.\s", text):
+        pending = []
+        for part in re.split("[，,]", sentence):
+            part = part.strip()
+            if words and keyword_pattern(words).fullmatch(part):
+                pending.append(part)
+                continue
+            yield "、".join([*pending, part])
+            pending.clear()
+
+
 def futures_products(text):
     # Limit a futures mention to its own clause. Keep coordinated lists
     # (黄金、白银及铜期货) but discard explicitly spot-priced products.
     products = set()
-    for clause in re.split(r"[，,；;。！？!?\n]|(?<!\d)\.\s", text):
+    for clause in futures_clauses(text):
         if not matches(clause, config["categories"].get("期货", [])):
             continue
         for name, words in COMMODITIES.items():

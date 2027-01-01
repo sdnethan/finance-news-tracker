@@ -41,6 +41,11 @@ class RulesTest(unittest.TestCase):
         self.assertIn("玉米期货", classify("Corn futures fall")["assets"])
         self.assertNotIn("黄金期货", classify("现货黄金上涨")["assets"])
 
+    def test_comma_list(self):
+        products = classify("Gold, silver and copper futures rise")["assets"]
+        self.assertTrue({"黄金期货", "白银期货", "铜期货"} <= set(products))
+        self.assertNotIn("黄金期货", classify("Spot gold, silver and copper futures")["assets"])
+
     def test_spot_and_futures(self):
         for text in ("spot copper and corn futures", "现货铜上涨，玉米期货下跌",
                      "銅現貨及玉米期貨", "Copper rallies. Corn futures fall"):
