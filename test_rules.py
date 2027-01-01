@@ -53,6 +53,14 @@ class RulesTest(unittest.TestCase):
             self.assertIn("玉米期货", assets)
             self.assertNotIn("铜期货", assets)
 
+    def test_spot_lists_do_not_share_futures_qualifier(self):
+        for text in ("Gold, silver and copper spot prices fall as corn futures rise",
+                     "WTI spot crude oil gains while corn futures fall",
+                     "WTI spot crude oil and corn futures",
+                     "黄金、白银及铜现货走低而玉米期货上涨"):
+            with self.subTest(text=text):
+                self.assertEqual(specific_assets(classify(text)["assets"]), ["玉米期货"])
+
     def test_crude_contracts(self):
         for text, expected in [
             ("布伦特原油期货上涨", ["布伦特原油期货"]),
