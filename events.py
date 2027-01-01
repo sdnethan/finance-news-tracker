@@ -2,7 +2,7 @@ from datetime import timedelta
 
 import sqlalchemy as sa
 
-from quotes import LABELS
+from quotes import LABELS, price_key
 from rules import config, fingerprint, matches, specific_assets
 from storage import news, prices
 
@@ -47,7 +47,7 @@ def timeline(db, event):
     if asset:
         stop = event["end"] + timedelta(hours=config["window_hours"])
         query = sa.select(prices).where(
-            prices.c.asset == asset, prices.c.captured.between(event["start"], stop)
+            prices.c.asset == price_key(asset), prices.c.captured.between(event["start"], stop)
         ).order_by(prices.c.captured)
         series = [dict(row) for row in db.execute(query).mappings()]
     return dict(name=event["name"], items=items, prices=series, label=LABELS.get(asset))

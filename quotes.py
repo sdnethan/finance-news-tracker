@@ -37,6 +37,11 @@ for asset, (symbol, label) in CONTRACTS.items():
 LABELS["黄金期货"] = LABELS["商品期货"]
 
 
+def price_key(asset):
+    # The original 商品期货 series has always stored GC=F. Keep one history.
+    return "商品期货" if asset == "黄金期货" else asset
+
+
 def number(value):
     price = Decimal(str(value))
     if not price.is_finite() or price <= 0:
@@ -67,8 +72,6 @@ def get_quotes(fetch):
         for asset, future in futures.items():
             if price := future.result():
                 result[asset] = price
-    if "黄金期货" in COMMODITIES and "商品期货" in result:
-        result["黄金期货"] = result["商品期货"]
     return result
 
 
@@ -79,6 +82,6 @@ def save_quotes(db, values, captured, rows):
     db.execute(insert(prices).values(points).on_duplicate_key_update(price=prices.c.price))
     links = [dict(news_id=row["id"], asset=asset, captured=captured)
              for row in rows if row["published"] <= captured
-             for asset in specific_assets(row["assets"]) if asset in values]
+             for asset in map(price_key, specific_assets(row["assets"])) if asset in values]
     if links:
         db.execute(insert(snapshots).values(links).on_duplicate_key_update(captured=snapshots.c.captured))

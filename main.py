@@ -15,7 +15,7 @@ from events import events_for, timeline
 from collector import collect, log, update_history, utcnow
 from rules import COMMODITIES, SUBCATEGORIES, config, specific_assets
 from storage import connect, explain, metadata, news, prices, snapshots
-from quotes import LABELS
+from quotes import LABELS, price_key
 
 engine = None
 history_ready = False
@@ -139,9 +139,13 @@ def stories(db: DB, condition: Filter, page: int = Query(1, ge=1)):
 def story_prices(story_id: str, db: DB):
     query = sa.select(prices).join(snapshots).where(snapshots.c.news_id == story_id)
     assets = db.scalar(sa.select(news.c.assets).where(news.c.id == story_id)) or []
-    relevant = specific_assets(assets)
-    return [dict(**row, label=LABELS.get(row.asset, row.asset))
-            for row in db.execute(query).mappings() if row.asset in relevant]
+    relevant = {price_key(asset): asset for asset in specific_assets(assets)}
+    first = {}
+    for row in db.execute(query.order_by(prices.c.captured)).mappings():
+        asset = relevant.get(price_key(row.asset))
+        if asset and asset not in first:
+            first[asset] = dict(row, asset=asset, label=LABELS.get(asset, asset))
+    return list(first.values())
 
 
 @app.get("/api/events")
