@@ -14,7 +14,9 @@ def fingerprint(link, title):
 def matches(text, words):
     for word in words:
         pattern = re.escape(word)
-        if word in ("上證", "深證", "上证", "深证"):
+        if word in ("上證", "深證"):
+            pattern += r"(?=$|[\s\d指綜成股收報漲跌升開盤創破低高，。、：])"
+        elif word in ("上证", "深证"):
             pattern += r"(?!券)"
         if word.isascii():
             pattern = rf"(?<![a-z0-9]){pattern}(?![a-z0-9])"
