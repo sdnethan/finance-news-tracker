@@ -1,11 +1,13 @@
+import asyncio
 import socket
 import unittest
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
 
-from subscriptions import active_feeds, public_address
+from subscriptions import active_feeds, fetch_public_feed, public_address
 
 
 class SubscriptionTest(unittest.TestCase):
@@ -25,3 +27,24 @@ class SubscriptionTest(unittest.TestCase):
             self.assertEqual(public_address(url), record[4][0])
         with self.assertRaises(ValueError):
             public_address(httpx.URL("http://127.0.0.1/feed"))
+
+
+    def test_deadline_does_not_wait_for_dns_thread(self):
+        release = Event()
+        done = Event()
+
+        def resolve(url):
+            release.wait(2)
+            done.set()
+            return "93.184.215.14"
+
+        try:
+            with (patch("subscriptions.FETCH_DEADLINE", 0.02),
+                  patch("subscriptions.public_address", side_effect=resolve),
+                  patch("subscriptions.httpx.AsyncClient") as client):
+                with self.assertRaises(TimeoutError):
+                    asyncio.run(fetch_public_feed("https://example.org/feed", {}))
+                self.assertFalse(done.is_set())
+                client.assert_not_called()
+        finally:
+            release.set()

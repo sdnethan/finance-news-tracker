@@ -2,6 +2,7 @@
 import asyncio
 import ipaddress
 import socket
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from threading import Lock
 
@@ -14,6 +15,10 @@ from rules import config
 from storage import feed_overrides
 
 edit_lock = Lock()
+# asyncio.run waits for its default executor on shutdown. A DNS lookup can
+# outlive a request, so use a separate bounded pool for system DNS.
+dns_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="rss-dns")
+FETCH_DEADLINE = 15
 
 
 def active_feeds(db):
@@ -40,9 +45,10 @@ def public_address(url):
 async def fetch_public_feed(address, headers):
     # Pin the checked address for the connection and validate every redirect.
     url = httpx.URL(address)
-    async with asyncio.timeout(15):
+    loop = asyncio.get_running_loop()
+    async with asyncio.timeout(FETCH_DEADLINE):
         for _ in range(6):
-            ip = await asyncio.to_thread(public_address, url)
+            ip = await loop.run_in_executor(dns_pool, public_address, url)
             host = url.raw_host.decode("ascii")
             # Isolate each origin so a connection pinned to the same IP cannot
             # be reused across host names after a redirect.
