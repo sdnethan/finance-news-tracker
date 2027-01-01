@@ -33,7 +33,8 @@
       <select name="score" aria-label="最低重要度"><option value="1">全部重要度</option><option value="2">2 分及以上</option><option value="3">3 分及以上</option><option value="4">4 分及以上</option><option value="5">仅 5 分</option></select>
       <button class="primary">查询</button>
       <button type="reset">重置</button>
-      <a id="export" href="/api/export">导出 CSV</a>
+      <a id="export" href="/api/export">导出消息 CSV</a>
+      <button id="export-following" type="button" hidden>导出关注 CSV</button>
     </form>
     <div class="status" id="status"></div>
     <p id="storage-warning" hidden>浏览器存储不可用，关注更改仅在本页有效。</p>

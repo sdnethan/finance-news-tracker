@@ -163,9 +163,7 @@ async function followedNews(download = false) {
   return download ? response.blob() : response.json()
 }
 
-$('#export').onclick = async event => {
-  if (mode !== 'following') return
-  event.preventDefault()
+$('#export-following').onclick = async () => {
   try {
     const link = node('a', '')
     link.href = URL.createObjectURL(await followedNews(true))
@@ -183,7 +181,9 @@ async function load() {
   const request = ++currentRequest
   const list = $('#list')
   $('#export').href = '/api/export?' + params
-  $('#export').textContent = '导出消息 CSV'
+  $('#export').hidden = mode === 'following'
+  $('#export-following').hidden = mode !== 'following'
+  $('#export-following').disabled = !watched.length
   $('#feed').classList.toggle('active', mode === 'news')
   $('#events').classList.toggle('active', mode === 'events')
   const timeline = location.hash.match(/^#events\/([a-f0-9]{64})(?:[?]from=following)?$/)
