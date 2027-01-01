@@ -13,7 +13,8 @@ from fastapi.staticfiles import StaticFiles
 
 from events import events_for, timeline
 from collector import collect, log, update_history, utcnow
-from rules import COMMODITIES, CRUDE_CONTRACTS, SUBCATEGORIES, config, specific_assets
+from navigation import ASSET_MENU, CATEGORY_MENU, asset_values, event_assets
+from rules import COMMODITIES, SUBCATEGORIES, config, specific_assets
 from storage import connect, explain, metadata, news, prices, snapshots
 from quotes import LABELS, price_key
 
@@ -75,7 +76,7 @@ def status():
     children = {parent: list(items) for parent, items in SUBCATEGORIES.items()}
     return dict(**state, categories=[*config["categories"], "其他"],
                 assets=list(config["instruments"]), commodities=list(COMMODITIES),
-                subcategories=children)
+                subcategories=children, asset_menu=ASSET_MENU, category_menu=CATEGORY_MENU)
 
 
 @app.post("/api/refresh", status_code=202)
@@ -102,7 +103,7 @@ def database():
 DB = Annotated[sa.Connection, Depends(database)]
 
 
-def filters(q: str = "", category: str = "", asset: str = "",
+def filters(q: str = "", category: str = "", asset: str = "", asset_group: str = "",
             start: datetime | None = None, end: datetime | None = None,
             score: int = Query(1, ge=1, le=5)):
     c = news.c
@@ -110,9 +111,15 @@ def filters(q: str = "", category: str = "", asset: str = "",
     if q:
         conditions.append(sa.or_(c.title.contains(q, autoescape=True),
                                  c.summary.contains(q, autoescape=True)))
-    for column, value in ((c.tags, category), (c.assets, asset)):
-        if value:
-            conditions.append(sa.func.json_contains(column, json.dumps(value, ensure_ascii=False)))
+    if category:
+        conditions.append(sa.func.json_contains(c.tags, json.dumps(category, ensure_ascii=False)))
+    if asset_group and (asset or asset_group not in ASSET_MENU):
+        raise HTTPException(422, "请选择有效的品种分组或单个品种")
+    if asset or asset_group:
+        conditions.append(sa.or_(*(
+            sa.func.json_contains(c.assets, json.dumps(value, ensure_ascii=False))
+            for value in sorted(asset_values(asset, asset_group))
+        )))
     for date, lower in ((start, True), (end, False)):
         if date:
             point = date.astimezone(timezone.utc).replace(tzinfo=None) if date.tzinfo else date
@@ -149,16 +156,11 @@ def story_prices(story_id: str, db: DB):
 
 
 @app.get("/api/events")
-def events(db: DB, condition: Filter, page: int = Query(1, ge=1), asset: str = ""):
+def events(db: DB, condition: Filter, page: int = Query(1, ge=1),
+           asset: str = "", asset_group: str = ""):
     groups = events_for(db, condition)
-    if asset:
-        allowed = {asset}
-        if asset == "商品期货":
-            allowed.update(COMMODITIES)
-        elif asset == "原油期货":
-            allowed.update(CRUDE_CONTRACTS)
-        elif asset == "布伦特原油":
-            allowed.add("布伦特原油期货")
+    allowed = event_assets(asset, asset_group)
+    if allowed:
         groups = [group for group in groups if group["asset"] in allowed]
     items = []
     for group in groups[(page - 1) * 40:page * 40]:

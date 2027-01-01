@@ -34,7 +34,6 @@ function meta(item) {
 function tags(item) {
   const line = node('div', '', 'tags')
   line.append(node('span', item.sentiment, item.sentiment))
-  for (const label of new Set([...item.assets, ...item.tags])) line.append(node('span', label))
   return line
 }
 
@@ -129,45 +128,59 @@ function search() {
   load()
 }
 
-function sidebar(id, key, labels, children) {
-  const group = $(id)
-  group.replaceChildren()
-  for (const label of ['', ...labels]) {
-    const options = children[label] || []
-    const btn = node('button', label || '全部', label ? '' : 'active')
-    if (options.length) btn.classList.add('expandable')
-    btn.onclick = () => {
-      group.querySelector('.active').classList.remove('active')
-      group.querySelector('select')?.remove()
-      btn.classList.add('active')
-      params.set(key, label)
-      if (options.length) {
-        const select = node('select', '')
-        select.setAttribute('aria-label', label + '细分')
-        select.add(new Option('全部' + label, label))
-        for (const child of options) {
-          const value = key === 'asset' ? child : label + ' · ' + child
-          select.add(new Option(child, value))
-        }
-        select.onchange = () => {
-          params.set(key, select.value)
-          search()
-        }
-        btn.after(select)
-        if (innerWidth <= 800) select.scrollIntoView({block:'nearest', inline:'nearest'})
-      }
+function sidebar(id, key, groups, initialGroup) {
+  const root = $(id)
+  const choice = $('#' + key + '-choice')
+  root.replaceChildren()
+  choice.textContent = '全部'
+
+  function option(label, value, parent = '') {
+    const button = node('button', label, 'option')
+    const selected = !value && !parent
+    button.setAttribute('aria-pressed', String(selected))
+    button.onclick = () => {
+      root.querySelector('[aria-pressed="true"]').setAttribute('aria-pressed', 'false')
+      button.setAttribute('aria-pressed', 'true')
+      params.delete(key)
+      if (key === 'asset') params.delete('asset_group')
+      if (value) params.set(key, value)
+      else if (parent) params.set('asset_group', parent)
+      choice.textContent = parent && value && value !== parent ? parent + ' / ' + label : parent || label
+      if (innerWidth <= 800) root.closest('details').open = false
       search()
     }
-    group.append(btn)
+    return button
   }
+
+  root.append(option('全部', ''))
+  for (const [parent, children] of Object.entries(groups)) {
+    if (!Object.keys(children).length) {
+      root.append(option(parent, parent))
+      continue
+    }
+    const branch = node('details', '', 'branch')
+    branch.name = key + '-branch'
+    branch.open = parent === initialGroup
+    const leaves = node('div', '', 'leaves')
+    leaves.append(option('全部' + parent, key === 'category' ? parent : '', parent))
+    for (const [label, value] of Object.entries(children)) {
+      leaves.append(option(label, value, parent))
+    }
+    branch.append(node('summary', parent), leaves)
+    root.append(branch)
+  }
+}
+
+if (innerWidth <= 800) {
+  for (const panel of document.querySelectorAll('aside > details')) panel.open = false
 }
 
 async function poll() {
   try {
     const s = await api('status')
     if (statusKey === null) {
-      sidebar('#assets','asset',s.assets, {'商品期货': s.commodities})
-      sidebar('#categories','category',s.categories, s.subcategories)
+      sidebar('#assets', 'asset', s.asset_menu, '金属')
+      sidebar('#categories', 'category', s.category_menu, '股市')
     }
     $('#refresh').disabled = s.busy
     const last = s.last ? '上次抓取 ' + stamp(s.last) + '　新增 ' + s.added + ' 条' : '等待首次抓取'

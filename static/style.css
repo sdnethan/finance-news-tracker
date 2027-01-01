@@ -12,11 +12,26 @@ h1 {font-size:20px;letter-spacing:1px}
 nav button {border:0;border-radius:0;background:none;color:#bfd0e1;height:70px}
 nav .active,nav button:hover {border-bottom:3px solid #48dfc1;color:white}
 #refresh {margin-left:auto;background:#22415b;border-color:#456178;color:white}
-.layout {display:grid;grid-template-columns:184px minmax(0,1fr);max-width:1720px;margin:auto}
+.layout {display:grid;grid-template-columns:238px minmax(0,1fr);max-width:1720px;margin:auto}
 aside {padding:18px 16px;background:white;min-height:calc(100vh - 70px);border-right:1px solid var(--line)}
 h3 {font-size:13px;color:#708297;margin:14px 12px 8px;letter-spacing:1px}
 aside button {display:block;border:none;width:100%;text-align:left;padding:6px 12px}
-aside .active {background:#e2f6f1;color:var(--accent);font-weight:bold}
+aside summary {display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;padding:7px 10px;border-radius:6px}
+aside summary::-webkit-details-marker {display:none}
+aside summary::after {content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);margin-left:auto;flex-shrink:0}
+aside details[open] > summary::after {transform:rotate(45deg)}
+aside > details > summary {font-weight:700;color:#172c43}
+aside summary small {color:var(--accent);font-weight:500;font-size:12px}
+aside > details + details {margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+aside .branch[open] > summary,aside summary:hover,aside button:hover {background:#f1f6f9;color:var(--accent)}
+aside .branch:has([aria-pressed=true]) > summary {color:var(--accent);font-weight:600}
+aside .leaves {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;margin:6px 0 10px 12px;padding-left:7px;border-left:2px solid var(--line)}
+aside .leaves button {font-size:13px;padding:6px 5px;text-align:center;overflow-wrap:anywhere}
+aside .leaves button:first-child {grid-column:1/-1;text-align:left;padding-left:10px}
+aside button[aria-pressed=true] {background:#dbf4ee;color:var(--accent);font-weight:600}
+@media(min-width:801px) {
+  aside {position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto}
+}
 main {padding:24px;min-width:0}
 form {flex-wrap:wrap;gap:8px}
 input,select {height:39px;min-width:0}
@@ -43,7 +58,7 @@ footer {justify-content:center;padding:15px}
 .empty {padding:32px;color:#657889;text-align:center}
 @media(max-width:1050px){
   main {padding:14px}
-  .layout {grid-template-columns:150px minmax(0,1fr)}
+  .layout {grid-template-columns:200px minmax(0,1fr)}
   .columns {grid-template-columns:1fr 1fr;gap:10px}
 }
 @media(max-width:800px){
@@ -53,9 +68,8 @@ footer {justify-content:center;padding:15px}
   nav button,#refresh {padding:6px}
   .layout {display:block}
   aside {min-height:0;padding:8px}
-  aside div {display:flex;overflow:auto;white-space:nowrap}
-  aside button {width:auto}
-  aside h3 {display:none}
+  aside > details + details {margin-top:3px;padding-top:3px}
+  aside .leaves {grid-template-columns:repeat(3,minmax(0,1fr))}
   .columns {display:flex;flex-direction:column}
   section,article {width:100%}
   article {position:static;max-height:none;order:-1}
@@ -78,10 +92,3 @@ article h3 {margin:24px 0 10px}
 .timeline article {position:static;max-height:none}
 .event-list .row strong {color:var(--accent)}
 .priority {color:#99600b;background:#fff5dd;font-weight:600;border:0;padding:5px 10px;border-radius:6px;margin-bottom:12px;width:fit-content}
-aside button.expandable::after {content:"›";float:right;color:#72859a}
-aside button.expandable.active::after {content:"⌄";color:var(--accent)}
-aside select {width:100%;margin:4px 0 8px;padding:6px;font-size:13px;color:var(--accent);border-color:#acdcd1}
-@media(max-width:800px) {
-  aside select {flex:0 0 138px;margin:0}
-  aside button.expandable::after {padding-left:5px}
-}
