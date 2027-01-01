@@ -117,7 +117,8 @@ DB = Annotated[sa.Connection, Depends(database)]
 
 @app.get("/api/subscriptions")
 def subscriptions(db: DB):
-    counts = dict(db.execute(sa.select(news.c.source, sa.func.count()).group_by(news.c.source)).all())
+    source_key = news.c.source.collate("utf8mb4_bin")
+    counts = dict(db.execute(sa.select(source_key, sa.func.count()).group_by(source_key)).all())
     reports = {row.source: row for row in db.execute(sa.select(feed_status))}
     items = []
     for source in config["feeds"]:
