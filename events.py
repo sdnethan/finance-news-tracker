@@ -53,13 +53,16 @@ def timeline(db, event):
     return dict(name=event["name"], items=items, prices=series, label=LABELS.get(asset))
 
 
+def event_anchors(group):
+    return [fingerprint(story_id, group["name"]) for story_id in group["ids"]]
+
+
 def followed_events(groups, event_ids):
     # A late arrival can prepend a story or join two windows. An old first
     # story still identifies the window it now belongs to.
     requested = set(event_ids)
     for group in groups:
-        for story_id in group["ids"]:
-            anchor = fingerprint(story_id, group["name"])
+        for anchor in event_anchors(group):
             if anchor in requested:
                 yield anchor, group
                 requested.remove(anchor)

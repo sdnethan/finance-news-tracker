@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from events import events_for, followed_events, timeline
+from events import event_anchors, events_for, followed_events, timeline
 from collector import collect, log, update_history, utcnow
 from navigation import ASSET_MENU, CATEGORY_MENU, asset_values, event_assets
 from rules import COMMODITIES, SUBCATEGORIES, config, specific_assets
@@ -164,6 +164,7 @@ def events(db: DB, condition: Filter, page: int = Query(1, ge=1),
         groups = [group for group in groups if group["asset"] in allowed]
     items = []
     for group in groups[(page - 1) * 40:page * 40]:
+        group["anchors"] = event_anchors(group)
         group["count"] = len(group.pop("ids"))
         items.append(group)
     return dict(items=items, more=len(groups) > page * 40)
@@ -177,7 +178,8 @@ def find_event(db, event_id):
 
 @app.get("/api/events/{event_id}")
 def event_detail(event_id: str, db: DB):
-    return timeline(db, find_event(db, event_id))
+    event = find_event(db, event_id)
+    return dict(**timeline(db, event), id=event["id"], anchors=event_anchors(event))
 
 
 def csv_value(value):

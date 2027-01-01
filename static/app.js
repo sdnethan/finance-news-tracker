@@ -89,8 +89,8 @@ function saveFollowing(items) {
 
 function syncStars() {
   for (const button of document.querySelectorAll('.star')) {
-    const {kind, value, label} = button.dataset
-    const active = watched.some(item => item.kind === kind && item.value === value)
+    const {label} = button.dataset
+    const active = watched.some(button.matchesFollow)
     button.textContent = active ? '★' : '☆'
     button.title = (active ? '取消关注' : '关注') + label
     button.setAttribute('aria-label', button.title)
@@ -98,11 +98,12 @@ function syncStars() {
   }
 }
 
-function star(kind, value, label) {
+function star(kind, value, label, anchors = [value]) {
   const button = node('button', '', 'star')
-  Object.assign(button.dataset, {kind, value, label})
+  button.dataset.label = label
+  button.matchesFollow = item => item.kind === kind && anchors.includes(item.value)
   button.onclick = () => {
-    const rest = watched.filter(item => item.kind !== kind || item.value !== value)
+    const rest = watched.filter(item => !button.matchesFollow(item))
     if (rest.length === watched.length) rest.push({kind, value, label})
     saveFollowing(rest)
     syncStars()
@@ -239,7 +240,7 @@ async function load() {
       }
       if (mode === 'events') {
         const wrapper = node('div', '', 'event-row')
-        wrapper.append(row, star('event', item.id, item.name + ' · ' + stamp(item.start)))
+        wrapper.append(row, star('event', item.id, item.name + ' · ' + stamp(item.start), item.anchors))
         list.append(wrapper)
       } else {
         list.append(row)
@@ -398,7 +399,7 @@ async function showTimeline(id) {
     const download = node('a', '导出本事件 CSV')
     download.href = '/api/export?event=' + id
     const heading = node('h2', data.name)
-    heading.append(star('event', id, data.name + ' · ' + stamp(data.items[0].published)))
+    heading.append(star('event', data.id, data.name + ' · ' + stamp(data.items[0].published), data.anchors))
     panel.replaceChildren(heading, download)
     syncStars()
     if (data.label) drawChart(panel, data)
