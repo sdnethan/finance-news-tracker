@@ -27,6 +27,12 @@ class RulesTest(unittest.TestCase):
                 self.assertIn(asset, result["assets"])
                 self.assertIn("期货", result["tags"])
 
+    def test_traditional_index_names(self):
+        for text in ("網上證券", "資深證券分析師"):
+            self.assertNotIn("A股", classify(text)["assets"])
+        for text in ("上證綜指", "上證指數", "深證成指"):
+            self.assertIn("A股", classify(text)["assets"])
+
     def test_dedup(self):
         key = fingerprint(" https://a ", "BTC   News")
         self.assertEqual(key, fingerprint("https://a", "btc news"))
