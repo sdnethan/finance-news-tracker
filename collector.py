@@ -84,8 +84,6 @@ def collect(engine, source=None):
         feeds = active_feeds(db)
     if source is not None:
         feeds = {source: feeds[source]} if source in feeds else {}
-    if not feeds:
-        return 0, []
     with ThreadPoolExecutor(max_workers=6) as pool:
         pending = pool.submit(get_quotes, fetch)
         for name, (batch, finished) in zip(feeds, pool.map(fetch_subscription, feeds.items())):
