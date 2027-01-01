@@ -34,11 +34,16 @@ COMMODITIES = config.get("commodities", {})
 SUBCATEGORIES = config.get("subcategories", {})
 
 
+CRUDE_CONTRACTS = {"布伦特原油期货", "WTI原油期货"}
+
+
 def specific_assets(assets):
     if not any(asset in COMMODITIES for asset in assets):
         return assets
     excluded = {"商品期货"}
-    if "布伦特原油" in assets or "WTI原油期货" in assets:
+    if "布伦特原油期货" in assets:
+        excluded.add("布伦特原油")
+    if CRUDE_CONTRACTS.intersection(assets):
         excluded.add("原油期货")
     return [asset for asset in assets if asset not in excluded]
 
@@ -73,6 +78,14 @@ def futures_products(text):
     for clause in futures_clauses(text):
         if not matches(clause, config["categories"].get("期货", [])):
             continue
+        # Remove compound spot references before matching their shorter aliases.
+        clause = re.sub(
+            r"(?:现货|現貨)(?:布[伦倫]特|布油|美油|WTI)?原油|"
+            r"(?:布[伦倫]特|布油|美油|WTI)?原油(?:现货|現貨)|"
+            r"\bspot\s+(?:brent|wti)(?:\s+crude)?(?:\s+oil)?\b|"
+            r"\b(?:brent|wti)(?:\s+crude)?(?:\s+oil)?\s+spot\b",
+            " ", clause, flags=re.I,
+        )
         for name, words in COMMODITIES.items():
             if not words:
                 continue
@@ -84,7 +97,7 @@ def futures_products(text):
                     continue
                 products.add(name)
                 break
-    if "WTI原油期货" in products:
+    if CRUDE_CONTRACTS.intersection(products):
         products.add("原油期货")
     return [name for name in COMMODITIES if name in products]
 

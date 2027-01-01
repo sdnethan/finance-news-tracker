@@ -11,7 +11,7 @@ class RulesTest(unittest.TestCase):
 
     def test_markets(self):
         result = classify("A股、港股、美股股指期货上涨，Brent oil futures")
-        self.assertEqual(set(result["assets"]), {"A股", "港股", "美股", "股指期货", "商品期货", "原油期货", "布伦特原油"})
+        self.assertEqual(set(result["assets"]), {"A股", "港股", "美股", "股指期货", "商品期货", "原油期货", "布伦特原油", "布伦特原油期货"})
         self.assertEqual(result["sentiment"], "利好")
 
     def test_boundary_and_mixed(self):
@@ -55,15 +55,23 @@ class RulesTest(unittest.TestCase):
 
     def test_crude_contracts(self):
         for text, expected in [
-            ("布伦特原油期货上涨", ["布伦特原油"]),
-            ("Brent oil futures rise", ["布伦特原油"]),
+            ("布伦特原油期货上涨", ["布伦特原油期货"]),
+            ("Brent oil futures rise", ["布伦特原油期货"]),
             ("WTI crude oil futures rise", ["WTI原油期货"]),
             ("原油期货下跌", ["原油期货"]),
-            ("布伦特原油期货与WTI原油期货", ["布伦特原油", "WTI原油期货"]),
+            ("布伦特原油期货与WTI原油期货", ["布伦特原油期货", "WTI原油期货"]),
         ]:
             assets = classify(text)["assets"]
             self.assertIn("原油期货", assets)
             self.assertEqual(specific_assets(assets), expected)
+
+    def test_brent_spot_with_unrelated_contracts(self):
+        for text in ("Brent spot prices and Shanghai crude futures",
+                     "布伦特原油现货上涨，上海原油期货下跌"):
+            self.assertEqual(specific_assets(classify(text)["assets"]), ["布伦特原油", "原油期货"])
+        for text in ("Brent crude spot rises and corn futures fall",
+                     "布伦特原油现货上涨，玉米期货下跌"):
+            self.assertEqual(specific_assets(classify(text)["assets"]), ["布伦特原油", "玉米期货"])
 
     def test_secondary_categories(self):
         tags = classify("美联储加息，Bitcoin ETF 下跌")["tags"]

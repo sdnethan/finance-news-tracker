@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from events import events_for, timeline
 from collector import collect, log, update_history, utcnow
-from rules import COMMODITIES, SUBCATEGORIES, config, specific_assets
+from rules import COMMODITIES, CRUDE_CONTRACTS, SUBCATEGORIES, config, specific_assets
 from storage import connect, explain, metadata, news, prices, snapshots
 from quotes import LABELS, price_key
 
@@ -155,8 +155,10 @@ def events(db: DB, condition: Filter, page: int = Query(1, ge=1), asset: str = "
         allowed = {asset}
         if asset == "商品期货":
             allowed.update(COMMODITIES)
-        if asset in ("商品期货", "原油期货"):
-            allowed.update(("布伦特原油", "WTI原油期货"))
+        elif asset == "原油期货":
+            allowed.update(CRUDE_CONTRACTS)
+        elif asset == "布伦特原油":
+            allowed.add("布伦特原油期货")
         groups = [group for group in groups if group["asset"] in allowed]
     items = []
     for group in groups[(page - 1) * 40:page * 40]:

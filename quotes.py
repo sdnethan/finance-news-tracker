@@ -34,12 +34,14 @@ for asset, (symbol, label) in CONTRACTS.items():
     if asset in COMMODITIES:
         YAHOO[asset] = symbol
         LABELS[asset] = label
-LABELS["黄金期货"] = LABELS["商品期货"]
+PRICE_KEYS = {"黄金期货": "商品期货", "布伦特原油期货": "布伦特原油"}
+for contract, key in PRICE_KEYS.items():
+    LABELS[contract] = LABELS[key]
 
 
 def price_key(asset):
     # The original 商品期货 series has always stored GC=F. Keep one history.
-    return "商品期货" if asset == "黄金期货" else asset
+    return PRICE_KEYS.get(asset, asset)
 
 
 def number(value):
