@@ -6,6 +6,7 @@ let mode = currentMode()
 let params = new URLSearchParams()
 let currentRequest = 0
 let statusKey = null
+let menus
 
 function node(tag, text, style = '') {
   const el = document.createElement(tag)
@@ -59,6 +60,7 @@ function showStory(item, featured) {
 }
 
 function currentMode() {
+  if (location.hash === '#subscriptions') return 'subscriptions'
   if (location.hash.startsWith('#events')) return 'events'
   return location.hash === '#following' ? 'following' : 'news'
 }
@@ -120,15 +122,13 @@ function renderWatchlist() {
   panel.hidden = mode !== 'following'
   panel.replaceChildren()
   if (panel.hidden) return
+  renderSidebar()
   for (const item of watched) {
+    if (item.kind !== 'event') continue
     const chip = node('div', '', 'chip')
-    if (item.kind === 'event') {
-      const link = node('a', item.label)
-      link.href = '#events/' + item.value + '?from=following'
-      chip.append(link)
-    } else {
-      chip.append(node('span', item.label))
-    }
+    const link = node('a', item.label)
+    link.href = '#events/' + item.value + '?from=following'
+    chip.append(link)
     chip.append(star(item.kind, item.value, item.label))
     panel.append(chip)
   }
@@ -189,6 +189,14 @@ async function load() {
   const timeline = location.hash.match(/^#events\/([a-f0-9]{64})(?:[?]from=following)?$/)
   document.body.classList.toggle('timeline', !!timeline)
   document.body.classList.toggle('event-list', mode === 'events' && !timeline)
+  const managing = mode === 'subscriptions'
+  $('#subscriptions').classList.toggle('active', managing)
+  document.body.classList.toggle('managing', managing)
+  $('#subscriptions-panel').hidden = !managing
+  if (managing) {
+    await showSubscriptions(request)
+    return
+  }
   if (timeline) {
     await showTimeline(timeline[1])
     return
@@ -197,7 +205,7 @@ async function load() {
   list.replaceChildren(node('div', '正在读取…', 'empty'))
   $('footer').hidden = true
   if (mode === 'following' && !watched.length) {
-    list.replaceChildren(node('div', '点击品种、分类或事件旁的空心星号，关注后在这里查看最新资讯。', 'empty'))
+    list.replaceChildren(node('div', '请到“资讯列表”关注品种或分类，或到“事件追溯”关注事件。', 'empty'))
     return
   }
   try {
@@ -272,35 +280,60 @@ function search() {
   load()
 }
 
+function renderSidebar() {
+  if (!menus) return
+  sidebar('#assets', 'asset', menus.asset_menu, '金属')
+  sidebar('#categories', 'category', menus.category_menu, '股市')
+  syncStars()
+}
+
 function sidebar(id, key, groups, initialGroup) {
   const root = $(id)
   const choice = $('#' + key + '-choice')
   root.replaceChildren()
   choice.textContent = '全部'
 
-  function option(label, value, parent = '') {
+  const keys = key === 'asset' ? ['asset', 'asset_group'] : ['category']
+  const follows = watched.filter(item => keys.includes(item.kind))
+  if (mode === 'following') {
+    for (const kind of keys) {
+      if (!follows.some(item => item.kind === kind && item.value === params.get(kind))) {
+        params.delete(kind)
+      }
+    }
+    if (!follows.length) {
+      choice.textContent = '暂无关注'
+      return
+    }
+  }
+
+  function option(label, value, parent = '', kind = value ? key : 'asset_group') {
     const button = node('button', label, 'option')
-    const selected = !value && !parent
+    const name = parent && value && value !== parent ? parent + ' / ' + label : parent || label
+    const target = value || parent
+    const selected = target ? params.get(kind) === target : keys.every(k => !params.has(k))
+    if (selected) choice.textContent = name
     button.setAttribute('aria-pressed', String(selected))
     button.onclick = () => {
       root.querySelector('.option[aria-pressed="true"]').setAttribute('aria-pressed', 'false')
       button.setAttribute('aria-pressed', 'true')
-      params.delete(key)
-      if (key === 'asset') params.delete('asset_group')
-      if (value) params.set(key, value)
-      else if (parent) params.set('asset_group', parent)
-      choice.textContent = parent && value && value !== parent ? parent + ' / ' + label : parent || label
+      for (const k of keys) params.delete(k)
+      if (target) params.set(kind, target)
+      choice.textContent = name
       if (innerWidth <= 800) root.closest('details').open = false
       search()
     }
     if (!value && !parent) return button
     const wrapper = node('div', '', 'watch-option')
-    const name = parent && value && value !== parent ? parent + ' / ' + label : parent || label
-    wrapper.append(button, star(value ? key : 'asset_group', value || parent, name))
+    wrapper.append(button, star(kind, target, name))
     return wrapper
   }
 
   root.append(option('全部', ''))
+  if (mode === 'following') {
+    for (const item of follows) root.append(option(item.label, item.value, '', item.kind))
+    return
+  }
   for (const [parent, children] of Object.entries(groups)) {
     if (!Object.keys(children).length) {
       root.append(option(parent, parent))
@@ -323,19 +356,80 @@ if (innerWidth <= 800) {
   for (const panel of document.querySelectorAll('aside > details')) panel.open = false
 }
 
+let collecting = false
+let activeSource = null
+
+function updateControls(busy, source) {
+  collecting = busy
+  activeSource = source
+  $('#refresh').disabled = busy
+  $('#collect-all').disabled = busy
+  $('#collect-all').textContent = busy && source === null ? '正在抓取全部…' : '一键抓取全部'
+  for (const button of document.querySelectorAll('#feed-rows button')) {
+    button.disabled = busy
+    button.textContent = busy && source === button.dataset.source ? '抓取中…' : '抓取'
+  }
+}
+
+async function showSubscriptions(request) {
+  const rows = $('#feed-rows')
+  try {
+    const data = await api('subscriptions')
+    if (request !== currentRequest) return
+    $('#feed-count').textContent = data.items.length + ' 个来源'
+    rows.replaceChildren()
+    for (const item of data.items) {
+      const row = node('tr', '')
+      const state = node('td', '尚未抓取')
+      if (item.success !== null) {
+        state.replaceChildren(node('span', item.success ? '成功' : '失败', item.success ? 'ok' : 'failed'))
+      }
+      const action = node('td', '')
+      const button = node('button', '抓取')
+      button.dataset.source = item.source
+      button.setAttribute('aria-label', '抓取 ' + item.source)
+      button.onclick = () => startCollection(item.source)
+      action.append(button)
+      row.append(node('th', item.source), node('td', item.count.toLocaleString('zh-CN')),
+                 state, node('td', item.last ? stamp(item.last) : '—'), action)
+      rows.append(row)
+    }
+    updateControls(collecting, activeSource)
+  } catch (error) {
+    if (request !== currentRequest) return
+    const row = node('tr', '')
+    const message = node('td', error.message, 'empty')
+    message.colSpan = 5
+    row.append(message)
+    rows.replaceChildren(row)
+    statusKey = ''
+  }
+}
+
+async function startCollection(source = null) {
+  updateControls(true, source)
+  try {
+    const query = source === null ? '' : '?' + new URLSearchParams({source})
+    await api('refresh' + query, 'POST')
+    await poll()
+  } catch (error) {
+    $('#status').textContent = error.message
+    updateControls(false, null)
+  }
+}
+
 async function poll() {
   try {
     const s = await api('status')
     if (statusKey === null) {
-      sidebar('#assets', 'asset', s.asset_menu, '金属')
-      sidebar('#categories', 'category', s.category_menu, '股市')
-      syncStars()
+      menus = s
+      renderSidebar()
     }
-    $('#refresh').disabled = s.busy
+    updateControls(s.busy, s.source)
     const last = s.last ? '上次抓取 ' + stamp(s.last) + '　新增 ' + s.added + ' 条' : '等待首次抓取'
-    $('#status').textContent = s.error || (s.busy ? '正在抓取…' : last +
+    $('#status').textContent = s.error || (s.busy ? '正在抓取 ' + (s.source || '全部订阅') + '…' : last +
       (s.failed.length ? '　抓取失败：' + s.failed.join('、') : ''))
-    const key = JSON.stringify([s.last,s.error,s.busy])
+    const key = JSON.stringify([s.last,s.error,s.busy,s.source])
     if (key !== statusKey && (!s.busy || statusKey === null)) load()
     statusKey = key
   } catch {
@@ -350,10 +444,9 @@ form.onreset = () => {
   page = 1
   poll()
 }
-$('#refresh').onclick = async () => {
-  await api('refresh','POST')
-  poll()
-}
+$('#refresh').onclick = () => startCollection()
+$('#collect-all').onclick = () => startCollection()
+$('#subscriptions').onclick = () => { location.hash = 'subscriptions' }
 $('#prev').onclick = () => { page--; load(); scrollTo(0,0) }
 $('#next').onclick = () => { page++; load(); scrollTo(0,0) }
 $('#following').onclick = () => { location.hash = 'following' }
@@ -362,7 +455,12 @@ $('#events').onclick = () => { location.hash = 'events' }
 window.onhashchange = () => {
   const next = currentMode()
   if (next !== mode) page = 1
+  const switchSidebar = (mode === 'following') !== (next === 'following')
   mode = next
+  if (switchSidebar) {
+    for (const key of ['asset', 'asset_group', 'category']) params.delete(key)
+    renderSidebar()
+  }
   scrollTo(0,0)
   load()
 }

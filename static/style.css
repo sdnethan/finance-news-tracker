@@ -112,8 +112,35 @@ h2 .star {margin-left:8px;vertical-align:top}
   aside .leaves {grid-template-columns:1fr}
 }
 @media(max-width:540px) {
-  header {height:auto;flex-wrap:wrap;padding-top:8px}
-  nav {order:1;width:100%;justify-content:space-around}
-  nav button {height:42px}
   aside .leaves {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.managing aside,.managing form,.managing .columns,.managing #refresh {display:none}
+.managing .layout {display:block;max-width:1150px}
+.subscription-heading {display:flex;align-items:center;justify-content:space-between;padding:4px 20px;gap:10px}
+.subscription-heading small {font-size:13px;font-weight:400;color:#61758c}
+.feed-table {overflow-x:auto}
+.feed-table table {width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}
+.feed-table th,.feed-table td {padding:11px 20px;border-top:1px solid var(--line);white-space:nowrap}
+.feed-table thead {background:#f4f8fa;color:#556a81;font-size:13px}
+.feed-table tbody th {font-weight:500}
+.feed-table tbody tr:hover {background:#f8fbfd}
+.feed-table button {color:var(--accent);padding:4px 12px}
+.feed-table span {padding:3px 9px;border-radius:5px;font-size:13px}
+.feed-table .ok {background:#e0f6ed;color:#007454}
+.feed-table .failed {background:#fff0ec;color:#b63724}
+@media(max-width:680px){
+  header {height:auto;flex-wrap:wrap;padding-top:8px}
+  nav {order:1;width:100%;justify-content:space-between;gap:0}
+  nav button {height:42px;padding:4px}
+  .subscription-heading {padding:0 12px}
+  .subscription-heading small {display:block}
+  .feed-table table,.feed-table tbody {display:block}
+  .feed-table thead {position:absolute;clip-path:inset(50%);height:1px;overflow:hidden}
+  .feed-table tr {display:grid;grid-template-columns:1fr auto auto;gap:8px;padding:14px;border-top:1px solid var(--line);align-items:center}
+  .feed-table th,.feed-table td {padding:0;border:0;font-size:13px}
+  .feed-table tbody th {grid-column:1/3;white-space:normal;font-weight:600;font-size:15px}
+  .feed-table td:nth-child(2)::after {content:" 条"}
+  .feed-table td:nth-child(4) {grid-column:1/-1;color:#61758c}
+  .feed-table td:nth-child(4)::before {content:"上次抓取 "}
+  .feed-table td:nth-child(5) {grid-area:1/3/3/4}
 }

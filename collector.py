@@ -11,7 +11,7 @@ from bs4 import BeautifulSoup
 from sqlalchemy.dialects.mysql import insert
 
 from rules import classify, config, fingerprint
-from storage import news
+from storage import feed_status, news
 from quotes import get_quotes, save_quotes, YAHOO
 
 log = logging.getLogger("uvicorn.error")
@@ -63,13 +63,26 @@ def read_feed(item):
     return rows
 
 
-def collect(engine):
+def fetch_subscription(item):
+    try:
+        rows = read_feed(item)
+    except Exception as error:
+        log.warning("%s 解析失败 %s", item[0], type(error).__name__)
+        rows = {}
+    return rows, utcnow()
+
+
+def collect(engine, source=None):
     rows = {}
     failed = []
+    results = []
     with ThreadPoolExecutor(max_workers=6) as pool:
         pending = pool.submit(get_quotes, fetch)
         feeds = config["feeds"]
-        for name, batch in zip(feeds, pool.map(read_feed, feeds.items())):
+        if source is not None:
+            feeds = {source: feeds[source]}
+        for name, (batch, finished) in zip(feeds, pool.map(fetch_subscription, feeds.items())):
+            results.append(dict(source=name, finished=finished, success=bool(batch)))
             if not batch:
                 failed.append(name)
             rows.update(batch)
@@ -85,6 +98,11 @@ def collect(engine):
             statement = insert(news).values(list(rows.values()))
             db.execute(statement.on_duplicate_key_update(id=news.c.id))
         save_quotes(db, quotes, captured, observed)
+        if results:
+            report = insert(feed_status).values(results)
+            db.execute(report.on_duplicate_key_update(
+                finished=report.inserted.finished, success=report.inserted.success
+            ))
     log.info("新增 %d 条，失败源 %s", len(rows), failed)
     return len(rows), failed
 

@@ -10,7 +10,7 @@
 <body>
 <header>
   <h1><span class="logo">⌁</span> 鲸财资讯</h1>
-  <nav><button id="following">我关注的</button><button id="feed" class="active">资讯</button><button id="events">事件追溯</button></nav>
+  <nav><button id="following">我关注的</button><button id="feed" class="active">资讯列表</button><button id="events">事件追溯</button><button id="subscriptions">订阅管理</button></nav>
   <button id="refresh">↻　立即抓取</button>
 </header>
 <div class="layout">
@@ -39,6 +39,18 @@
     <div class="status" id="status"></div>
     <p id="storage-warning" hidden>浏览器存储不可用，关注更改仅在本页有效。</p>
     <div id="watchlist" hidden></div>
+    <section id="subscriptions-panel" hidden>
+      <div class="subscription-heading">
+        <h2>订阅清单 <small id="feed-count"></small></h2>
+        <button class="primary" id="collect-all">一键抓取全部</button>
+      </div>
+      <div class="feed-table">
+        <table>
+          <thead><tr><th>订阅源</th><th>已抓取资讯数</th><th>上次抓取状态</th><th>上次抓取时间</th><th>操作</th></tr></thead>
+          <tbody id="feed-rows"></tbody>
+        </table>
+      </div>
+    </section>
     <div class="columns">
       <section>
         <div id="list"></div>

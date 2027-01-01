@@ -15,16 +15,16 @@ from events import event_anchors, events_for, followed_events, timeline
 from collector import collect, log, update_history, utcnow
 from navigation import ASSET_MENU, CATEGORY_MENU, asset_values, event_assets
 from rules import COMMODITIES, SUBCATEGORIES, config, specific_assets
-from storage import connect, explain, metadata, news, prices, snapshots
+from storage import connect, explain, feed_status, metadata, news, prices, snapshots
 from quotes import LABELS, price_key
 
 engine = None
 history_ready = False
 wake = asyncio.Event()
-state = dict(error="", busy=False, last=None, added=0, failed=[])
+state = dict(error="", busy=False, source=None, last=None, added=0, failed=[])
 
 
-def refresh():
+def refresh(source):
     global engine, history_ready
     if engine is None:
         engine = connect()
@@ -33,22 +33,30 @@ def refresh():
     if not history_ready:
         update_history(engine)
         history_ready = True
-    added, failed = collect(engine)
+    added, failed = collect(engine, source)
     state.update(added=added, failed=failed, last=utcnow())
 
 
 async def worker():
+    loop = asyncio.get_running_loop()
+    next_full = loop.time()
     while True:
         wake.clear()
         state["busy"] = True
         try:
-            await asyncio.to_thread(refresh)
+            await asyncio.to_thread(refresh, state["source"])
         except Exception as error:
             state["error"] = explain(error)
             log.error(state["error"])
         finally:
             state["busy"] = False
-        delay = 30 if state["error"] else max(1, config["interval_minutes"]) * 60
+        if state["error"]:
+            next_full = loop.time() + 30
+        elif state["source"] is None:
+            next_full = loop.time() + max(1, config["interval_minutes"]) * 60
+        # A manual single-source run must not postpone scheduled full runs.
+        state["source"] = None
+        delay = max(0, next_full - loop.time())
         try:
             await asyncio.wait_for(wake.wait(), delay)
         except TimeoutError:
@@ -80,9 +88,13 @@ def status():
 
 
 @app.post("/api/refresh", status_code=202)
-async def manual():
-    if not state["busy"]:
-        wake.set()
+async def manual(source: str | None = None):
+    if source is not None and source not in config["feeds"]:
+        raise HTTPException(404, "订阅不存在，请刷新页面")
+    if state["busy"] or wake.is_set():
+        raise HTTPException(409, "正在抓取，请稍后重试")
+    state.update(busy=True, source=source)
+    wake.set()
     return {"scheduled": True}
 
 
@@ -101,6 +113,19 @@ def database():
 
 
 DB = Annotated[sa.Connection, Depends(database)]
+
+
+@app.get("/api/subscriptions")
+def subscriptions(db: DB):
+    counts = dict(db.execute(sa.select(news.c.source, sa.func.count()).group_by(news.c.source)).all())
+    reports = {row.source: row for row in db.execute(sa.select(feed_status))}
+    items = []
+    for source in config["feeds"]:
+        report = reports.get(source)
+        items.append(dict(source=source, count=counts.get(source, 0),
+                          last=report.finished if report else None,
+                          success=report.success if report else None))
+    return {"items": items}
 
 
 def filters(q: str = "", category: str = "", asset: str = "", asset_group: str = "",
