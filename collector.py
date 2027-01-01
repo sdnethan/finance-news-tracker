@@ -12,6 +12,7 @@ from sqlalchemy.dialects.mysql import insert
 
 from rules import classify, config, fingerprint
 from storage import news
+from quotes import get_quotes, save_quotes, LABELS
 
 log = logging.getLogger("uvicorn.error")
 
@@ -66,11 +67,16 @@ def collect(engine):
     rows = {}
     failed = []
     with ThreadPoolExecutor(max_workers=6) as pool:
+        pending = pool.submit(get_quotes, fetch)
         feeds = config["feeds"]
         for name, batch in zip(feeds, pool.map(read_feed, feeds.items())):
             if not batch:
                 failed.append(name)
             rows.update(batch)
+    quotes = pending.result()
+    captured = utcnow()
+    observed = list(rows.values())
+    failed.extend("行情 " + key for key in LABELS if key not in quotes)
     with engine.begin() as db:
         known = db.scalars(sa.select(news.c.id).where(news.c.id.in_(list(rows))))
         for key in known:
@@ -78,5 +84,6 @@ def collect(engine):
         if rows:
             statement = insert(news).values(list(rows.values()))
             db.execute(statement.on_duplicate_key_update(id=news.c.id))
+        save_quotes(db, quotes, captured, observed)
     log.info("新增 %d 条，失败源 %s", len(rows), failed)
     return len(rows), failed

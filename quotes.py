@@ -1,0 +1,62 @@
+from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
+from urllib.parse import quote
+
+from sqlalchemy.dialects.mysql import insert
+
+from storage import prices, snapshots
+
+YAHOO = {
+    "A股": "000001.SS", "港股": "^HSI", "美股": "^GSPC",
+    "布伦特原油": "BZ=F", "股指期货": "ES=F", "商品期货": "GC=F",
+}
+LABELS = {
+    "A股": "上证指数", "港股": "恒生指数", "美股": "标普 500",
+    "布伦特原油": "布伦特期货 USD/桶", "股指期货": "E-mini 标普 500",
+    "商品期货": "黄金期货 USD/盎司", "BTC": "BTC/USD", "ETH": "ETH/USD",
+}
+
+
+def number(value):
+    price = Decimal(str(value))
+    if not price.is_finite() or price <= 0:
+        raise ValueError("Invalid quote")
+    return price
+
+
+def crypto(response):
+    data = response.json()
+    return {"BTC": number(data["bitcoin"]["usd"]), "ETH": number(data["ethereum"]["usd"])}
+
+
+def yahoo(response):
+    meta = response.json()["chart"]["result"][0]["meta"]
+    return number(meta["regularMarketPrice"])
+
+
+def get_quotes(fetch):
+    url = "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd"
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        coins = pool.submit(fetch, "CoinGecko", url, crypto)
+        futures = {}
+        for asset, symbol in YAHOO.items():
+            path = quote(symbol, safe="")
+            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{path}?interval=1d&range=1d"
+            futures[asset] = pool.submit(fetch, "Yahoo " + asset, url, yahoo)
+        result = dict(coins.result())
+        for asset, future in futures.items():
+            if price := future.result():
+                result[asset] = price
+    return result
+
+
+def save_quotes(db, values, captured, rows):
+    if not values:
+        return
+    points = [dict(asset=asset, captured=captured, price=price) for asset, price in values.items()]
+    db.execute(insert(prices).values(points).on_duplicate_key_update(price=prices.c.price))
+    links = [dict(news_id=row["id"], asset=asset, captured=captured)
+             for row in rows if row["published"] <= captured
+             for asset in row["assets"] if asset in values]
+    if links:
+        db.execute(insert(snapshots).values(links).on_duplicate_key_update(captured=snapshots.c.captured))

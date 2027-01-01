@@ -53,3 +53,20 @@ def explain(error):
         reason = "请检查 SSL 证书路径、可信 CA 和主机名"
     number = code if isinstance(code, int) else type(original).__name__
     return f"MySQL 异常（{number}）{reason}，服务将自动重试"
+
+prices = sa.Table(
+    "prices", metadata,
+    sa.Column("asset", sa.String(40), primary_key=True),
+    sa.Column("captured", sa.DateTime, primary_key=True),
+    sa.Column("price", sa.Numeric(22, 8), nullable=False),
+    mysql_charset="utf8mb4",
+)
+
+snapshots = sa.Table(
+    "snapshots", metadata,
+    sa.Column("news_id", sa.String(64), sa.ForeignKey(news.c.id), primary_key=True),
+    sa.Column("asset", sa.String(40), primary_key=True),
+    sa.Column("captured", sa.DateTime, nullable=False),
+    sa.ForeignKeyConstraint(["asset", "captured"], [prices.c.asset, prices.c.captured]),
+    mysql_charset="utf8mb4",
+)

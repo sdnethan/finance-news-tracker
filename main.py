@@ -117,3 +117,12 @@ def stories(db: DB, condition: Filter, page: int = Query(1, ge=1)):
     query = sa.select(news).where(condition).order_by(news.c.published.desc(), news.c.id)
     rows = db.execute(query.offset((page - 1) * 40).limit(41)).mappings().all()
     return dict(items=[dict(row) for row in rows[:40]], more=len(rows) > 40)
+
+
+@app.get("/api/news/{story_id}/prices")
+def story_prices(story_id: str, db: DB):
+    from quotes import LABELS
+    from storage import prices, snapshots
+
+    query = sa.select(prices).join(snapshots).where(snapshots.c.news_id == story_id)
+    return [dict(**row, label=LABELS[row.asset]) for row in db.execute(query).mappings()]

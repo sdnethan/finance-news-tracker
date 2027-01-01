@@ -44,6 +44,7 @@ function showStory(item) {
   link.rel = 'noopener noreferrer'
   detail.replaceChildren(meta(item), node('h2', item.title), tags(item),
                          node('p', item.summary || '此来源未提供摘要'), link)
+  showPrices(item)
 }
 
 async function load() {
@@ -142,3 +143,21 @@ $('#next').onclick = () => { page++; load(); scrollTo(0,0) }
 $('#feed').onclick = search
 poll()
 setInterval(poll, 3000)
+
+async function showPrices(item) {
+  if (!item.assets.length) return
+  const box = node('div', '', 'quotes')
+  detail.append(box)
+  try {
+    const values = await api('news/' + item.id + '/prices')
+    box.append(node('h3', '行情快照'))
+    if (!values.length) box.append(node('div', '暂无关联价格', 'meta'))
+    for (const value of values) {
+      const line = node('div', value.label, 'meta')
+      line.append(node('b', Number(value.price).toLocaleString('zh-CN', {maximumFractionDigits: 4})))
+      box.append(line, node('small', stamp(value.captured)))
+    }
+  } catch {
+    box.textContent = '行情读取失败'
+  }
+}

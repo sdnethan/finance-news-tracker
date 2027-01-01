@@ -62,3 +62,8 @@ footer {justify-content:center;padding:15px}
   input[type=search] {flex-basis:100%}
 }
 [hidden] {display:none}
+.quotes {margin-top:22px;border-top:1px solid var(--line)}
+.quotes h3 {margin-left:0}
+.quotes .meta {font-size:14px;color:inherit}
+.quotes b {color:var(--accent);font-variant-numeric:tabular-nums}
+.quotes small {display:block;color:#708297;margin-bottom:8px}
