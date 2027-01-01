@@ -11,7 +11,7 @@ class RulesTest(unittest.TestCase):
 
     def test_markets(self):
         result = classify("A股、港股、美股股指期货上涨，Brent oil futures")
-        self.assertEqual(set(result["assets"]), {"A股", "港股", "美股", "股指期货", "商品期货", "布伦特原油"})
+        self.assertEqual(set(result["assets"]), {"A股", "港股", "美股", "股指期货", "商品期货", "原油期货", "布伦特原油"})
         self.assertEqual(result["sentiment"], "利好")
 
     def test_boundary_and_mixed(self):
@@ -33,6 +33,19 @@ class RulesTest(unittest.TestCase):
         for text in ("上證綜指", "上證指數", "深證成指", "深證100", "上證380", "上證微跌", "深證小幅回落",
                      "上证实现三连涨", "深证实时行情", "上證實現三連漲", "深證實時行情"):
             self.assertIn("A股", classify(text)["assets"])
+
+    def test_commodity_products(self):
+        result = classify("黄金、白银及铜期货上涨")
+        self.assertTrue({"商品期货", "黄金期货", "白银期货", "铜期货"} <= set(result["assets"]))
+        self.assertIn("期货 · 商品期货", result["tags"])
+        self.assertIn("玉米期货", classify("Corn futures fall")["assets"])
+        self.assertNotIn("黄金期货", classify("现货黄金上涨")["assets"])
+
+    def test_secondary_categories(self):
+        tags = classify("美联储加息，Bitcoin ETF 下跌")["tags"]
+        self.assertIn("央行与利率 · 美联储", tags)
+        self.assertIn("比特币 · ETF", tags)
+        self.assertNotIn("以太坊 · ETF", tags)
 
     def test_dedup(self):
         key = fingerprint(" https://a ", "BTC   News")

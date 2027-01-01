@@ -3,7 +3,7 @@ from datetime import timedelta
 import sqlalchemy as sa
 
 from quotes import LABELS
-from rules import config, fingerprint, matches
+from rules import config, fingerprint, matches, specific_assets
 from storage import news, prices
 
 
@@ -13,7 +13,7 @@ def group_events(rows, hours):
     for row in rows:
         text = row.title + " " + row.summary
         topics = [key for key, words in config["topics"].items() if matches(text, words)]
-        assets = row.assets or [""]
+        assets = specific_assets(row.assets) or [""]
         if not topics and not row.assets:
             continue
         for topic in topics or [""]:

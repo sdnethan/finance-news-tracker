@@ -78,3 +78,10 @@ article h3 {margin:24px 0 10px}
 .timeline article {position:static;max-height:none}
 .event-list .row strong {color:var(--accent)}
 .priority {color:#99600b;background:#fff5dd;font-weight:600;border:0;padding:5px 10px;border-radius:6px;margin-bottom:12px;width:fit-content}
+aside button.expandable::after {content:"›";float:right;color:#72859a}
+aside button.expandable.active::after {content:"⌄";color:var(--accent)}
+aside select {width:100%;margin:4px 0 8px;padding:6px;font-size:13px;color:var(--accent);border-color:#acdcd1}
+@media(max-width:800px) {
+  aside select {flex:0 0 138px;margin:0}
+  aside button.expandable::after {padding-left:5px}
+}

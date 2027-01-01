@@ -24,12 +24,36 @@ def matches(text, words):
     return False
 
 
+COMMODITIES = config.get("commodities", {})
+SUBCATEGORIES = config.get("subcategories", {})
+
+
+def specific_assets(assets):
+    if any(asset in COMMODITIES for asset in assets):
+        return [asset for asset in assets if asset != "商品期货"]
+    return assets
+
+
+def sublabels(text, tags, assets):
+    labels = []
+    for parent in tags:
+        for name, words in SUBCATEGORIES.get(parent, {}).items():
+            if name in assets or matches(text, words):
+                labels.append(f"{parent} · {name}")
+    return labels
+
+
 def classify(text):
     def labels(section):
         return [label for label, words in config[section].items() if matches(text, words)]
 
     tags = labels("categories")
     assets = labels("instruments")
+    if "期货" in tags or "商品期货" in assets:
+        products = [key for key, words in COMMODITIES.items() if matches(text, words)]
+        if products and "商品期货" not in assets:
+            assets.append("商品期货")
+        assets.extend(products)
     for asset in assets:
         if asset in ("A股", "美股", "港股"):
             tags.append("股市")
@@ -42,5 +66,6 @@ def classify(text):
         score = 4
     if matches(text, config["critical"]):
         score = 5
+    tags.extend(sublabels(text, tags, assets))
     return dict(tags=tags or ["其他"], assets=assets, score=score,
                 sentiment={1: "利好", 0: "中性", -1: "利空"}[direction])

@@ -4,6 +4,7 @@ from urllib.parse import quote
 
 from sqlalchemy.dialects.mysql import insert
 
+from rules import COMMODITIES, specific_assets
 from storage import prices, snapshots
 
 YAHOO = {
@@ -15,6 +16,25 @@ LABELS = {
     "布伦特原油": "布伦特期货 USD/桶", "股指期货": "E-mini 标普 500",
     "商品期货": "黄金期货 USD/盎司", "BTC": "BTC/USD", "ETH": "ETH/USD",
 }
+
+
+# Use the actual contract for a specific commodity. Unmapped products have no chart.
+CONTRACTS = {
+    "白银期货": ("SI=F", "白银 USD/盎司"),
+    "铜期货": ("HG=F", "铜 USD/磅"),
+    "原油期货": ("CL=F", "WTI 原油 USD/桶"),
+    "天然气期货": ("NG=F", "天然气 USD/MMBtu"),
+    "大豆期货": ("ZS=F", "大豆 美分/蒲式耳"),
+    "豆粕期货": ("ZM=F", "豆粕 USD/短吨"),
+    "玉米期货": ("ZC=F", "玉米 美分/蒲式耳"),
+    "小麦期货": ("ZW=F", "小麦 美分/蒲式耳"),
+    "白糖期货": ("SB=F", "原糖 美分/磅"),
+}
+for asset, (symbol, label) in CONTRACTS.items():
+    if asset in COMMODITIES:
+        YAHOO[asset] = symbol
+        LABELS[asset] = label
+LABELS["黄金期货"] = LABELS["商品期货"]
 
 
 def number(value):
@@ -47,6 +67,8 @@ def get_quotes(fetch):
         for asset, future in futures.items():
             if price := future.result():
                 result[asset] = price
+    if "黄金期货" in COMMODITIES and "商品期货" in result:
+        result["黄金期货"] = result["商品期货"]
     return result
 
 
@@ -57,6 +79,6 @@ def save_quotes(db, values, captured, rows):
     db.execute(insert(prices).values(points).on_duplicate_key_update(price=prices.c.price))
     links = [dict(news_id=row["id"], asset=asset, captured=captured)
              for row in rows if row["published"] <= captured
-             for asset in row["assets"] if asset in values]
+             for asset in specific_assets(row["assets"]) if asset in values]
     if links:
         db.execute(insert(snapshots).values(links).on_duplicate_key_update(captured=snapshots.c.captured))

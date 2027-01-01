@@ -129,15 +129,33 @@ function search() {
   load()
 }
 
-function sidebar(id, key, labels) {
+function sidebar(id, key, labels, children) {
   const group = $(id)
   group.replaceChildren()
   for (const label of ['', ...labels]) {
+    const options = children[label] || []
     const btn = node('button', label || '全部', label ? '' : 'active')
+    if (options.length) btn.classList.add('expandable')
     btn.onclick = () => {
       group.querySelector('.active').classList.remove('active')
+      group.querySelector('select')?.remove()
       btn.classList.add('active')
       params.set(key, label)
+      if (options.length) {
+        const select = node('select', '')
+        select.setAttribute('aria-label', label + '细分')
+        select.add(new Option('全部' + label, label))
+        for (const child of options) {
+          const value = key === 'asset' ? child : label + ' · ' + child
+          select.add(new Option(child, value))
+        }
+        select.onchange = () => {
+          params.set(key, select.value)
+          search()
+        }
+        btn.after(select)
+        if (innerWidth <= 800) select.scrollIntoView({block:'nearest', inline:'nearest'})
+      }
       search()
     }
     group.append(btn)
@@ -148,8 +166,8 @@ async function poll() {
   try {
     const s = await api('status')
     if (statusKey === null) {
-      sidebar('#assets','asset',s.assets)
-      sidebar('#categories','category',s.categories)
+      sidebar('#assets','asset',s.assets, {'商品期货': s.commodities})
+      sidebar('#categories','category',s.categories, s.subcategories)
     }
     $('#refresh').disabled = s.busy
     const last = s.last ? '上次抓取 ' + stamp(s.last) + '　新增 ' + s.added + ' 条' : '等待首次抓取'
@@ -160,7 +178,7 @@ async function poll() {
     statusKey = key
   } catch {
     $('#status').textContent = '服务连接失败，正在重试'
-    statusKey = ''
+    statusKey = statusKey === null ? null : ''
   }
 }
 form.onsubmit = event => { event.preventDefault(); search() }

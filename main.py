@@ -12,22 +12,26 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from events import events_for, timeline
-from collector import collect, log, utcnow
-from rules import config
+from collector import collect, log, update_history, utcnow
+from rules import COMMODITIES, SUBCATEGORIES, config, specific_assets
 from storage import connect, explain, metadata, news, prices, snapshots
 from quotes import LABELS
 
 engine = None
+history_ready = False
 wake = asyncio.Event()
 state = dict(error="", busy=False, last=None, added=0, failed=[])
 
 
 def refresh():
-    global engine
+    global engine, history_ready
     if engine is None:
         engine = connect()
     metadata.create_all(engine)
     state["error"] = ""
+    if not history_ready:
+        update_history(engine)
+        history_ready = True
     added, failed = collect(engine)
     state.update(added=added, failed=failed, last=utcnow())
 
@@ -68,7 +72,10 @@ def home():
 
 @app.get("/api/status")
 def status():
-    return dict(**state, categories=[*config["categories"], "其他"], assets=list(config["instruments"]))
+    children = {parent: list(items) for parent, items in SUBCATEGORIES.items()}
+    return dict(**state, categories=[*config["categories"], "其他"],
+                assets=list(config["instruments"]), commodities=list(COMMODITIES),
+                subcategories=children)
 
 
 @app.post("/api/refresh", status_code=202)
@@ -131,14 +138,20 @@ def stories(db: DB, condition: Filter, page: int = Query(1, ge=1)):
 @app.get("/api/news/{story_id}/prices")
 def story_prices(story_id: str, db: DB):
     query = sa.select(prices).join(snapshots).where(snapshots.c.news_id == story_id)
-    return [dict(**row, label=LABELS[row.asset]) for row in db.execute(query).mappings()]
+    assets = db.scalar(sa.select(news.c.assets).where(news.c.id == story_id)) or []
+    relevant = specific_assets(assets)
+    return [dict(**row, label=LABELS.get(row.asset, row.asset))
+            for row in db.execute(query).mappings() if row.asset in relevant]
 
 
 @app.get("/api/events")
 def events(db: DB, condition: Filter, page: int = Query(1, ge=1), asset: str = ""):
     groups = events_for(db, condition)
     if asset:
-        groups = [group for group in groups if group["asset"] == asset]
+        allowed = {asset}
+        if asset == "商品期货":
+            allowed.update(COMMODITIES)
+        groups = [group for group in groups if group["asset"] in allowed]
     items = []
     for group in groups[(page - 1) * 40:page * 40]:
         group["count"] = len(group.pop("ids"))

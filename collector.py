@@ -12,7 +12,7 @@ from sqlalchemy.dialects.mysql import insert
 
 from rules import classify, config, fingerprint
 from storage import news
-from quotes import get_quotes, save_quotes, LABELS
+from quotes import get_quotes, save_quotes, YAHOO
 
 log = logging.getLogger("uvicorn.error")
 
@@ -76,7 +76,7 @@ def collect(engine):
     quotes = pending.result()
     captured = utcnow()
     observed = list(rows.values())
-    failed.extend("行情 " + key for key in LABELS if key not in quotes)
+    failed.extend("行情 " + key for key in [*YAHOO, "BTC", "ETH"] if key not in quotes)
     with engine.begin() as db:
         known = db.scalars(sa.select(news.c.id).where(news.c.id.in_(list(rows))))
         for key in known:
@@ -87,3 +87,26 @@ def collect(engine):
         save_quotes(db, quotes, captured, observed)
     log.info("新增 %d 条，失败源 %s", len(rows), failed)
     return len(rows), failed
+
+
+def update_history(engine):
+    """Refresh stored labels in bounded batches when starting with existing news."""
+    last_id = ""
+    c = news.c
+    while True:
+        query = sa.select(c.id, c.title, c.summary, c.tags, c.assets).where(
+            c.id > last_id
+        ).order_by(c.id).limit(500)
+        with engine.connect() as db:
+            rows = db.execute(query).all()
+        if not rows:
+            return
+        updates = []
+        for row in rows:
+            result = classify(row.title + " " + (row.summary or ""))
+            if (row.tags, row.assets) != (result["tags"], result["assets"]):
+                updates.append(dict(key_id=row.id, tags=result["tags"], assets=result["assets"]))
+        if updates:
+            with engine.begin() as db:
+                db.execute(news.update().where(c.id == sa.bindparam("key_id")), updates)
+        last_id = rows[-1].id
