@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>财讯脉络 · 全球财经追踪</title>
+<title>鲸财资讯 · 全球财经追踪</title>
 <link rel="stylesheet" href="/static/style.css">
 <script defer src="/static/app.js"></script>
 </head>
 <body>
 <header>
-  <h1><span class="logo">⌁</span> 财讯脉络</h1>
-  <nav><button id="feed" class="active">消息流</button><button id="events">事件追溯</button></nav>
+  <h1><span class="logo">⌁</span> 鲸财资讯</h1>
+  <nav><button id="following">我关注的</button><button id="feed" class="active">资讯</button><button id="events">事件追溯</button></nav>
   <button id="refresh">↻　立即抓取</button>
 </header>
 <div class="layout">
@@ -36,6 +36,8 @@
       <a id="export" href="/api/export">导出 CSV</a>
     </form>
     <div class="status" id="status"></div>
+    <p id="storage-warning" hidden>浏览器存储不可用，关注更改仅在本页有效。</p>
+    <div id="watchlist" hidden></div>
     <div class="columns">
       <section>
         <div id="list"></div>

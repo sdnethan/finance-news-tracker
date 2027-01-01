@@ -51,3 +51,17 @@ def timeline(db, event):
         ).order_by(prices.c.captured)
         series = [dict(row) for row in db.execute(query).mappings()]
     return dict(name=event["name"], items=items, prices=series, label=LABELS.get(asset))
+
+
+def followed_events(groups, event_ids):
+    # A late arrival can prepend a story or join two windows. An old first
+    # story still identifies the window it now belongs to.
+    requested = set(event_ids)
+    for group in groups:
+        for story_id in group["ids"]:
+            anchor = fingerprint(story_id, group["name"])
+            if anchor in requested:
+                yield anchor, group
+                requested.remove(anchor)
+                if not requested:
+                    return

@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from events import events_for, timeline
+from events import events_for, followed_events, timeline
 from collector import collect, log, update_history, utcnow
 from navigation import ASSET_MENU, CATEGORY_MENU, asset_values, event_assets
 from rules import COMMODITIES, SUBCATEGORIES, config, specific_assets
@@ -170,9 +170,8 @@ def events(db: DB, condition: Filter, page: int = Query(1, ge=1),
 
 
 def find_event(db, event_id):
-    for group in events_for(db, sa.true()):
-        if group["id"] == event_id:
-            return group
+    for _, group in followed_events(events_for(db, sa.true()), [event_id]):
+        return group
     raise HTTPException(404, "事件已更新，请返回列表重新选择")
 
 
@@ -210,3 +209,30 @@ def export(db: DB, condition: Filter, event: str = ""):
 
     return StreamingResponse(generate(), media_type="text/csv",
                              headers={"Content-Disposition": "attachment; filename=news.csv"})
+
+
+@app.post("/api/following")
+def following(db: DB, condition: Filter, selections: dict[str, list[str]],
+              page: int = Query(1, ge=1), download: bool = False):
+    assets = set(selections.get("asset", []))
+    for group in selections.get("asset_group", []):
+        assets.update(asset_values("", group))
+
+    matches = []
+    for column, values in ((news.c.assets, assets), (news.c.tags, set(selections.get("category", [])))):
+        for value in values:
+            matches.append(sa.func.json_contains(column, json.dumps(value, ensure_ascii=False)))
+
+    event_ids = selections.get("event", [])
+    resolved = {}
+    if event_ids:
+        story_ids = set()
+        for anchor, event in followed_events(events_for(db, sa.true()), event_ids):
+            resolved[anchor] = event["id"]
+            story_ids.update(event["ids"])
+        matches.append(news.c.id.in_(story_ids))
+
+    condition = sa.and_(condition, sa.or_(sa.false(), *matches))
+    if download:
+        return export(db, condition)
+    return dict(**stories(db, condition, page), resolved=resolved)
