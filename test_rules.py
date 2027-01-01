@@ -30,7 +30,7 @@ class RulesTest(unittest.TestCase):
     def test_traditional_index_names(self):
         for text in ("網上證券", "資深證券分析師"):
             self.assertNotIn("A股", classify(text)["assets"])
-        for text in ("上證綜指", "上證指數", "深證成指"):
+        for text in ("上證綜指", "上證指數", "深證成指", "深證100", "上證380"):
             self.assertIn("A股", classify(text)["assets"])
 
     def test_dedup(self):
