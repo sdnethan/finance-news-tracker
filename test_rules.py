@@ -61,6 +61,14 @@ class RulesTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(specific_assets(classify(text)["assets"]), ["玉米期货"])
 
+    def test_explicit_futures_before_spot_list(self):
+        for text, expected in [
+            ("Crude futures and gold spot prices rise", "原油期货"),
+            ("Tin futures, copper and silver spot prices fall", "锡期货"),
+            ("期金及白银现货上涨", "黄金期货"),
+        ]:
+            self.assertEqual(specific_assets(classify(text)["assets"]), [expected])
+
     def test_crude_contracts(self):
         for text, expected in [
             ("布伦特原油期货上涨", ["布伦特原油期货"]),

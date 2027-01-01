@@ -57,15 +57,21 @@ def sublabels(text, tags, assets):
     return labels
 
 
+# Only unqualified names can inherit a shared spot or futures qualifier.
+BARE_PRODUCTS = tuple(
+    word for terms in COMMODITIES.values() for word in terms
+    if not matches(word, config["categories"].get("期货", []))
+)
+
+
 def futures_clauses(text):
     # A bare commodity before a comma shares the following list's qualifier.
-    words = tuple(word for terms in COMMODITIES.values() for word in terms)
     boundary = r"[；;。！？!?\n]|(?<!\d)\.\s|\b(?:as|while|whereas|but|versus|vs)\b"
     for sentence in re.split(boundary, text, flags=re.I):
         pending = []
         for part in re.split("[，,]", sentence):
             part = part.strip()
-            if words and keyword_pattern(words).fullmatch(part):
+            if BARE_PRODUCTS and keyword_pattern(BARE_PRODUCTS).fullmatch(part):
                 pending.append(part)
                 continue
             yield "、".join([*pending, part])
@@ -74,8 +80,7 @@ def futures_clauses(text):
 
 @cache
 def spot_list_pattern():
-    words = tuple(word for terms in COMMODITIES.values() for word in terms)
-    product = "(?:" + keyword_pattern(words).pattern + ")"
+    product = "(?:" + keyword_pattern(BARE_PRODUCTS).pattern + ")"
     separator = r"\s*(?:、|和|及|与|與|and|&)\s*"
     return re.compile(rf"{product}(?:{separator}{product})*\s*(?:现货|現貨|spot\b)", re.I)
 
@@ -96,7 +101,8 @@ def futures_products(text):
             r"\b(?:brent|wti)(?:\s+crude)?(?:\s+oil)?\s+spot\b",
             " ", clause, flags=re.I,
         )
-        clause = spot_list_pattern().sub(" ", clause)
+        if BARE_PRODUCTS:
+            clause = spot_list_pattern().sub(" ", clause)
         for name, words in COMMODITIES.items():
             if not words:
                 continue
