@@ -143,8 +143,8 @@ def story_prices(story_id: str, db: DB):
     first = {}
     for row in db.execute(query.order_by(prices.c.captured)).mappings():
         asset = relevant.get(price_key(row.asset))
-        if asset and asset not in first:
-            first[asset] = dict(row, asset=asset, label=LABELS.get(asset, asset))
+        if asset in LABELS and asset not in first:
+            first[asset] = dict(row, asset=asset, label=LABELS[asset])
     return list(first.values())
 
 
@@ -155,6 +155,8 @@ def events(db: DB, condition: Filter, page: int = Query(1, ge=1), asset: str = "
         allowed = {asset}
         if asset == "商品期货":
             allowed.update(COMMODITIES)
+        if asset in ("商品期货", "原油期货"):
+            allowed.update(("布伦特原油", "WTI原油期货"))
         groups = [group for group in groups if group["asset"] in allowed]
     items = []
     for group in groups[(page - 1) * 40:page * 40]:

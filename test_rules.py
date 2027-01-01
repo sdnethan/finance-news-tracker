@@ -1,6 +1,6 @@
 import unittest
 
-from rules import classify, fingerprint
+from rules import classify, fingerprint, specific_assets
 
 
 class RulesTest(unittest.TestCase):
@@ -47,6 +47,18 @@ class RulesTest(unittest.TestCase):
             assets = classify(text)["assets"]
             self.assertIn("玉米期货", assets)
             self.assertNotIn("铜期货", assets)
+
+    def test_crude_contracts(self):
+        for text, expected in [
+            ("布伦特原油期货上涨", ["布伦特原油"]),
+            ("Brent oil futures rise", ["布伦特原油"]),
+            ("WTI crude oil futures rise", ["WTI原油期货"]),
+            ("原油期货下跌", ["原油期货"]),
+            ("布伦特原油期货与WTI原油期货", ["布伦特原油", "WTI原油期货"]),
+        ]:
+            assets = classify(text)["assets"]
+            self.assertIn("原油期货", assets)
+            self.assertEqual(specific_assets(assets), expected)
 
     def test_secondary_categories(self):
         tags = classify("美联储加息，Bitcoin ETF 下跌")["tags"]

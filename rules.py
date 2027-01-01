@@ -35,9 +35,12 @@ SUBCATEGORIES = config.get("subcategories", {})
 
 
 def specific_assets(assets):
-    if any(asset in COMMODITIES for asset in assets):
-        return [asset for asset in assets if asset != "商品期货"]
-    return assets
+    if not any(asset in COMMODITIES for asset in assets):
+        return assets
+    excluded = {"商品期货"}
+    if "布伦特原油" in assets or "WTI原油期货" in assets:
+        excluded.add("原油期货")
+    return [asset for asset in assets if asset not in excluded]
 
 
 def sublabels(text, tags, assets):
@@ -67,6 +70,8 @@ def futures_products(text):
                     continue
                 products.add(name)
                 break
+    if "WTI原油期货" in products:
+        products.add("原油期货")
     return [name for name in COMMODITIES if name in products]
 
 

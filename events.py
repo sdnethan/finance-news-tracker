@@ -44,7 +44,7 @@ def timeline(db, event):
     items = [dict(row) for row in db.execute(query).mappings()]
     series = []
     asset = event["asset"]
-    if asset:
+    if asset in LABELS:
         stop = event["end"] + timedelta(hours=config["window_hours"])
         query = sa.select(prices).where(
             prices.c.asset == price_key(asset), prices.c.captured.between(event["start"], stop)

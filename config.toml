@@ -90,6 +90,7 @@ major = ["加息","降息","美联储","美聯儲","央行","fed","rate cut","ra
 "铜期货" = ["铜","銅","copper"]
 "铝期货" = ["铝","鋁","aluminum","aluminium"]
 "原油期货" = ["原油","布油","美油","布伦特","布倫特","brent","wti","crude oil"]
+"WTI原油期货" = ["美油","西德克萨斯","wti","west texas intermediate"]
 "天然气期货" = ["天然气","天然氣","natural gas"]
 "铁矿石期货" = ["铁矿石","鐵礦石","iron ore"]
 "螺纹钢期货" = ["螺纹钢","螺紋鋼","rebar"]
