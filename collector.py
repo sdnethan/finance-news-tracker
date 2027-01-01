@@ -57,7 +57,7 @@ def read_feed(item):
             summary = BeautifulSoup(entry.get("summary", ""), "html.parser").get_text(" ", strip=True)[:600]
             rows[key] = dict(id=key, title=title, link=link, source=source, summary=summary,
                              published=datetime(*date[:6]) if date else utcnow(),
-                             **classify(title + " " + summary))
+                             **classify(title + "\n" + summary))
         except (TypeError, ValueError, OverflowError):
             log.warning("%s 跳过格式错误的条目", source)
     return rows
@@ -103,7 +103,7 @@ def update_history(engine):
             return
         updates = []
         for row in rows:
-            result = classify(row.title + " " + (row.summary or ""))
+            result = classify(row.title + "\n" + (row.summary or ""))
             if (row.tags, row.assets) != (result["tags"], result["assets"]):
                 updates.append(dict(key_id=row.id, tags=result["tags"], assets=result["assets"]))
         if updates:

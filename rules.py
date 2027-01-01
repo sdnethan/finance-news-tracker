@@ -49,6 +49,27 @@ def sublabels(text, tags, assets):
     return labels
 
 
+def futures_products(text):
+    # Limit a futures mention to its own clause. Keep coordinated lists
+    # (黄金、白银及铜期货) but discard explicitly spot-priced products.
+    products = set()
+    for clause in re.split(r"[，,；;。！？!?\n]|(?<!\d)\.\s", text):
+        if not matches(clause, config["categories"].get("期货", [])):
+            continue
+        for name, words in COMMODITIES.items():
+            if not words:
+                continue
+            for hit in keyword_pattern(tuple(words)).finditer(clause):
+                before, after = clause[:hit.start()], clause[hit.end():]
+                if re.search(r"(?:现货|現貨|\bspot)\s*$", before, re.I):
+                    continue
+                if re.match(r"\s*(?:现货|現貨|spot\b)", after, re.I):
+                    continue
+                products.add(name)
+                break
+    return [name for name in COMMODITIES if name in products]
+
+
 def classify(text):
     def labels(section):
         return [label for label, words in config[section].items() if matches(text, words)]
@@ -56,7 +77,7 @@ def classify(text):
     tags = labels("categories")
     assets = labels("instruments")
     if "期货" in tags or "商品期货" in assets:
-        products = [key for key, words in COMMODITIES.items() if matches(text, words)]
+        products = futures_products(text)
         if products and "商品期货" not in assets:
             assets.append("商品期货")
         assets.extend(products)

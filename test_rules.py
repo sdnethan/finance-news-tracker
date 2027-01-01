@@ -41,6 +41,13 @@ class RulesTest(unittest.TestCase):
         self.assertIn("玉米期货", classify("Corn futures fall")["assets"])
         self.assertNotIn("黄金期货", classify("现货黄金上涨")["assets"])
 
+    def test_spot_and_futures(self):
+        for text in ("spot copper and corn futures", "现货铜上涨，玉米期货下跌",
+                     "銅現貨及玉米期貨", "Copper rallies. Corn futures fall"):
+            assets = classify(text)["assets"]
+            self.assertIn("玉米期货", assets)
+            self.assertNotIn("铜期货", assets)
+
     def test_secondary_categories(self):
         tags = classify("美联储加息，Bitcoin ETF 下跌")["tags"]
         self.assertIn("央行与利率 · 美联储", tags)
