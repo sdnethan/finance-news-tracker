@@ -19,6 +19,14 @@ class RulesTest(unittest.TestCase):
         result = classify("ETH 暴跌后上涨")
         self.assertEqual((result["score"], result["sentiment"]), (5, "中性"))
 
+    def test_traditional_futures(self):
+        for headline, asset in [("原油期貨上漲", "商品期货"), ("恆指期貨", "股指期货"),
+                                ("恒指期貨", "股指期货"), ("黃金期貨", "商品期货")]:
+            with self.subTest(headline=headline):
+                result = classify(headline)
+                self.assertIn(asset, result["assets"])
+                self.assertIn("期货", result["tags"])
+
     def test_dedup(self):
         key = fingerprint(" https://a ", "BTC   News")
         self.assertEqual(key, fingerprint("https://a", "btc news"))
