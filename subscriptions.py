@@ -1,4 +1,5 @@
 """Configured feeds plus persistent additions and removals made in the UI."""
+import asyncio
 import ipaddress
 import socket
 from datetime import datetime, timezone
@@ -36,26 +37,30 @@ def public_address(url):
     return addresses[0][4][0]
 
 
-def fetch_public_feed(address, headers):
+async def fetch_public_feed(address, headers):
     # Pin the checked address for the connection and validate every redirect.
     url = httpx.URL(address)
-    for _ in range(6):
-        ip = public_address(url)
-        host = url.raw_host.decode("ascii")
-        with httpx.Client(timeout=8, trust_env=False) as client:
-            with client.stream("GET", url.copy_with(host=ip),
-                               headers={**headers, "Host": url.netloc.decode("ascii")},
-                               extensions={"sni_hostname": host}) as response:
-                if response.has_redirect_location:
-                    url = url.join(response.headers["location"])
-                    continue
-                response.raise_for_status()
-                content = bytearray()
-                for chunk in response.iter_bytes():
-                    content.extend(chunk)
-                    if len(content) > 10 * 1024 * 1024:
-                        raise ValueError("RSS 文件过大")
-                return httpx.Response(response.status_code, content=bytes(content), request=response.request)
+    async with asyncio.timeout(15):
+        for _ in range(6):
+            ip = await asyncio.to_thread(public_address, url)
+            host = url.raw_host.decode("ascii")
+            # Isolate each origin so a connection pinned to the same IP cannot
+            # be reused across host names after a redirect.
+            async with httpx.AsyncClient(timeout=8, trust_env=False) as client:
+                async with client.stream("GET", url.copy_with(host=ip),
+                                         headers={**headers, "Host": url.netloc.decode("ascii")},
+                                         extensions={"sni_hostname": host}) as response:
+                    if response.has_redirect_location:
+                        url = url.join(response.headers["location"])
+                        continue
+                    response.raise_for_status()
+                    content = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        content.extend(chunk)
+                        if len(content) > 10 * 1024 * 1024:
+                            raise ValueError("RSS 文件过大")
+                    return httpx.Response(response.status_code, content=bytes(content),
+                                          request=response.request)
     raise ValueError("重定向次数过多")
 
 

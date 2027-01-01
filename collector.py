@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -27,7 +28,7 @@ def fetch(name, url, parse, *, public_feed=False):
         try:
             headers = {"User-Agent": "Mozilla/5.0 FinanceTracker/1.0"}
             if public_feed:
-                response = fetch_public_feed(url, headers)
+                response = asyncio.run(fetch_public_feed(url, headers))
             else:
                 response = httpx.get(url, timeout=8, follow_redirects=True, headers=headers)
             response.raise_for_status()
