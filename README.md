@@ -30,9 +30,11 @@ docker compose up -d
 
 选择“一键抓取全部”立即更新全部订阅，或点击某一行的“抓取”单独更新该源。抓取期间按钮暂时禁用。单源抓取也会采集行情，定时全量抓取仍按原计划执行。
 
+点击“新增订阅”，填写名称和公网 RSS 或 Atom 地址。新增后可点击该行的“抓取”立即验证，或等待下一次定时抓取。“移除”会停止后续抓取并保留历史资讯。网页操作存入 MySQL 的 feed_overrides 表，应用重启后仍有效。移除内置订阅后可用原名称和地址重新添加。
+
 ## 新闻源和规则
 
-在 config.toml 的 [feeds] 段内增加一行 `"来源名" = "https://example.org/feed.xml"`，删除对应行即可移除。使用公开 RSS/Atom 地址，部分提供商会限流。订阅请遵循来源条款。顶层 interval_minutes 为抓取间隔（最少 1 分钟）。修改后运行 `docker compose restart app`。
+维护部署默认订阅时，可以在 config.toml 的 [feeds] 段内增加一行 `"来源名" = "https://example.org/feed.xml"`，删除对应行即可移除。使用公开 RSS/Atom 地址，部分提供商会限流。订阅请遵循来源条款。顶层 interval_minutes 为抓取间隔（最少 1 分钟）。修改后运行 `docker compose restart app`。网页中的新增和移除记录优先生效。
 
 [categories] 和 [instruments] 分别配置分类和品种，中英文关键词匹配标题和前 600 字纯文本摘要。未匹配归其他。基础 1 分，命中分类加 1，涉及品种或多个分类再加 1，major 和 critical 分别覆盖到 4、5 分。positive 和 negative 同时命中或都未命中为中性。修改评分和情绪规则仅影响新消息。
 

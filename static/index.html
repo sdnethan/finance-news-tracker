@@ -42,8 +42,18 @@
     <section id="subscriptions-panel" hidden>
       <div class="subscription-heading">
         <h2>订阅清单 <small id="feed-count"></small></h2>
-        <button class="primary" id="collect-all">一键抓取全部</button>
+        <div class="subscription-actions">
+          <button id="add-subscription" type="button" aria-expanded="false" aria-controls="subscription-form">新增订阅</button>
+          <button class="primary" id="collect-all" type="button">一键抓取全部</button>
+        </div>
       </div>
+      <form id="subscription-form" hidden>
+        <label>订阅名称<input name="source" type="text" maxlength="200" required></label>
+        <label>RSS 或 Atom 地址<input name="url" type="url" maxlength="4096" placeholder="https://example.com/feed.xml" required></label>
+        <button class="primary" type="submit">添加</button>
+        <button type="reset">取消</button>
+      </form>
+      <p id="subscription-message" role="status" hidden></p>
       <div class="feed-table">
         <table>
           <thead><tr><th>订阅源</th><th>已抓取资讯数</th><th>上次抓取状态</th><th>上次抓取时间</th><th>操作</th></tr></thead>

@@ -12,6 +12,7 @@ from sqlalchemy.dialects.mysql import insert
 
 from rules import classify, config, fingerprint
 from storage import feed_status, news
+from subscriptions import active_feeds, edit_lock, fetch_public_feed
 from quotes import get_quotes, save_quotes, YAHOO
 
 log = logging.getLogger("uvicorn.error")
@@ -21,11 +22,14 @@ def utcnow():
     return datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
 
 
-def fetch(name, url, parse):
+def fetch(name, url, parse, *, public_feed=False):
     for attempt in range(3):
         try:
-            response = httpx.get(url, timeout=8, follow_redirects=True,
-                                 headers={"User-Agent": "Mozilla/5.0 FinanceTracker/1.0"})
+            headers = {"User-Agent": "Mozilla/5.0 FinanceTracker/1.0"}
+            if public_feed:
+                response = fetch_public_feed(url, headers)
+            else:
+                response = httpx.get(url, timeout=8, follow_redirects=True, headers=headers)
             response.raise_for_status()
             return parse(response)
         except Exception as error:
@@ -46,7 +50,7 @@ def read_feed(item):
         return entries
 
     rows = {}
-    for entry in fetch(source, url, parse):
+    for entry in fetch(source, url, parse, public_feed=config["feeds"].get(source) != url):
         try:
             title = entry.get("title", "").strip()[:1000]
             link = entry.get("link", "").strip()
@@ -76,11 +80,14 @@ def collect(engine, source=None):
     rows = {}
     failed = []
     results = []
+    with engine.connect() as db:
+        feeds = active_feeds(db)
+    if source is not None:
+        feeds = {source: feeds[source]} if source in feeds else {}
+    if not feeds:
+        return 0, []
     with ThreadPoolExecutor(max_workers=6) as pool:
         pending = pool.submit(get_quotes, fetch)
-        feeds = config["feeds"]
-        if source is not None:
-            feeds = {source: feeds[source]}
         for name, (batch, finished) in zip(feeds, pool.map(fetch_subscription, feeds.items())):
             results.append(dict(source=name, finished=finished, success=bool(batch)))
             if not batch:
@@ -90,7 +97,10 @@ def collect(engine, source=None):
     captured = utcnow()
     observed = list(rows.values())
     failed.extend("行情 " + key for key in [*YAHOO, "BTC", "ETH"] if key not in quotes)
-    with engine.begin() as db:
+    with edit_lock, engine.begin() as db:
+        current = active_feeds(db)
+        results = [result for result in results
+                   if current.get(result["source"]) == feeds[result["source"]]]
         known = db.scalars(sa.select(news.c.id).where(news.c.id.in_(list(rows))))
         for key in known:
             del rows[key]

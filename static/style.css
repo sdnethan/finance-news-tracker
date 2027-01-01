@@ -1,12 +1,12 @@
 * {box-sizing:border-box}
-:root {font:14px/1.6 Inter,"PingFang SC","Microsoft YaHei",sans-serif;color:#162940;background:#f2f5f8;--accent:#007969;--line:#e3e9ef}
+:root {font:14px/1.6 Inter,"PingFang SC","Microsoft YaHei",sans-serif;color:#162940;background:#f2f5f8;--accent:#007969;--line:#e3e9ef;--header-height:70px}
 body,h1,h2,h3,p {margin:0}
 button,input,select,a {font:inherit;color:inherit;background:white;border:1px solid #d6dfe6;border-radius:7px;padding:7px 12px}
 button,a {cursor:pointer;text-decoration:none}
 button:hover,a:hover {color:var(--accent);border-color:var(--accent)}
 button:disabled {opacity:.45;cursor:default}
 header,nav,form,footer,.meta,.tags,h1 {display:flex;align-items:center;gap:10px}
-header {padding:0 3%;height:70px;background:#11263e;color:white;gap:3vw}
+header {position:sticky;top:0;z-index:10;padding:0 3%;height:var(--header-height);background:#11263e;color:white;gap:3vw}
 h1 {font-size:20px;letter-spacing:1px}
 .logo {display:grid;place-items:center;background:#49e3c2;color:#0c3240;border-radius:9px;font: bold 32px/36px sans-serif;width:36px}
 nav button {border:0;border-radius:0;background:none;color:#bfd0e1;height:70px}
@@ -30,7 +30,7 @@ aside .leaves .option {font-size:13px;padding:6px 5px;text-align:center;overflow
 aside .leaves .watch-option:first-child {grid-column:1/-1;text-align:left;padding-left:10px}
 aside .option[aria-pressed=true] {background:#dbf4ee;color:var(--accent);font-weight:600}
 @media(min-width:801px) {
-  aside {position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto}
+  aside {position:sticky;top:var(--header-height);align-self:start;max-height:calc(100vh - var(--header-height));overflow:auto}
 }
 main {padding:24px;min-width:0}
 form {flex-wrap:wrap;gap:8px}
@@ -42,7 +42,7 @@ input[type=search] {flex:1;min-width:160px}
 .status {margin:15px 0}
 .columns {display:grid;grid-template-columns:1.35fr 1fr;gap:18px;align-items:start}
 article,section {background:white;border:1px solid var(--line);border-radius:12px;overflow:hidden;overflow-wrap:anywhere}
-article {position:sticky;top:16px;padding:24px;max-height:calc(100vh - 32px);overflow:auto}
+article {position:sticky;top:calc(var(--header-height) + 16px);padding:24px;max-height:calc(100vh - var(--header-height) - 32px);overflow:auto}
 .row {display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:18px 21px}
 .row.active {background:#f1fbf9;box-shadow:inset 4px 0 var(--accent)}
 .row strong {display:block;font-size:16px;margin:8px 0}
@@ -114,7 +114,7 @@ h2 .star {margin-left:8px;vertical-align:top}
 @media(max-width:540px) {
   aside .leaves {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
-.managing aside,.managing form,.managing .columns,.managing #refresh {display:none}
+.managing aside,.managing main > form,.managing .columns,.managing #refresh {display:none}
 .managing .layout {display:block;max-width:1150px}
 .subscription-heading {display:flex;align-items:center;justify-content:space-between;padding:4px 20px;gap:10px}
 .subscription-heading small {font-size:13px;font-weight:400;color:#61758c}
@@ -143,4 +143,19 @@ h2 .star {margin-left:8px;vertical-align:top}
   .feed-table td:nth-child(4) {grid-column:1/-1;color:#61758c}
   .feed-table td:nth-child(4)::before {content:"上次抓取 "}
   .feed-table td:nth-child(5) {grid-area:1/3/3/4}
+}
+html {scroll-padding-top:calc(var(--header-height) + 16px)}
+.subscription-actions {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+#subscription-form {padding:12px 20px;align-items:end;border-top:1px solid var(--line)}
+#subscription-form label {display:grid;gap:4px}
+#subscription-form label:nth-child(2) {flex:1;min-width:min(260px,100%)}
+#subscription-message {padding:8px 20px;color:var(--accent)}
+#subscription-message.failed,.feed-table .remove-source {color:#a03424}
+.feed-table button + button {margin-left:6px}
+@media(max-width:680px) {
+  :root {--header-height:90px}
+  .feed-table td:nth-child(5) {grid-column:3;grid-row:1/3;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}
+  .feed-table button + button {margin-left:0}
+  #subscription-form {padding:10px 12px}
+  #subscription-form label {width:100%}
 }

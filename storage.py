@@ -90,3 +90,12 @@ feed_status = sa.Table(
     sa.Column("success", sa.Boolean, nullable=False),
     mysql_charset="utf8mb4",
 )
+
+
+feed_overrides = sa.Table(
+    "feed_overrides", metadata,
+    sa.Column("source", sa.String(200, collation="utf8mb4_bin"), primary_key=True),
+    sa.Column("url", sa.Text),
+    sa.Column("changed", sa.DateTime, nullable=False),
+    mysql_charset="utf8mb4",
+)

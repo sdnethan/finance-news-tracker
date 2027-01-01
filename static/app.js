@@ -15,8 +15,13 @@ function node(tag, text, style = '') {
   return el
 }
 
-async function api(path, method = 'GET') {
-  const response = await fetch('/api/' + path, {method})
+async function api(path, method = 'GET', body) {
+  const options = {method}
+  if (body) {
+    options.headers = {'Content-Type': 'application/json'}
+    options.body = JSON.stringify(body)
+  }
+  const response = await fetch('/api/' + path, options)
   const data = await response.json()
   if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : '请检查筛选条件')
   return data
@@ -365,7 +370,7 @@ function updateControls(busy, source) {
   $('#refresh').disabled = busy
   $('#collect-all').disabled = busy
   $('#collect-all').textContent = busy && source === null ? '正在抓取全部…' : '一键抓取全部'
-  for (const button of document.querySelectorAll('#feed-rows button')) {
+  for (const button of document.querySelectorAll('#feed-rows .collect-source')) {
     button.disabled = busy
     button.textContent = busy && source === button.dataset.source ? '抓取中…' : '抓取'
   }
@@ -385,13 +390,23 @@ async function showSubscriptions(request) {
         state.replaceChildren(node('span', item.success ? '成功' : '失败', item.success ? 'ok' : 'failed'))
       }
       const action = node('td', '')
-      const button = node('button', '抓取')
+      const button = node('button', '抓取', 'collect-source')
       button.dataset.source = item.source
       button.setAttribute('aria-label', '抓取 ' + item.source)
       button.onclick = () => startCollection(item.source)
-      action.append(button)
+      const remove = node('button', '移除', 'remove-source')
+      remove.setAttribute('aria-label', '移除 ' + item.source)
+      remove.onclick = () => removeSubscription(item.source, remove)
+      action.append(button, remove)
       row.append(node('th', item.source), node('td', item.count.toLocaleString('zh-CN')),
                  state, node('td', item.last ? stamp(item.last) : '—'), action)
+      rows.append(row)
+    }
+    if (!data.items.length) {
+      const row = node('tr', '')
+      const message = node('td', '暂无订阅，请添加 RSS 或 Atom 地址。', 'empty')
+      message.colSpan = 5
+      row.append(message)
       rows.append(row)
     }
     updateControls(collecting, activeSource)
@@ -403,6 +418,55 @@ async function showSubscriptions(request) {
     row.append(message)
     rows.replaceChildren(row)
     statusKey = ''
+  }
+}
+
+const subscriptionForm = $('#subscription-form')
+const subscriptionMessage = $('#subscription-message')
+
+function showSubscriptionMessage(text, error = false) {
+  subscriptionMessage.textContent = text
+  subscriptionMessage.hidden = !text
+  subscriptionMessage.classList.toggle('failed', error)
+}
+
+function toggleSubscriptionForm(open) {
+  subscriptionForm.hidden = !open
+  $('#add-subscription').setAttribute('aria-expanded', String(open))
+  if (open) subscriptionForm.elements.source.focus()
+}
+
+$('#add-subscription').onclick = () => toggleSubscriptionForm(subscriptionForm.hidden)
+subscriptionForm.onreset = () => toggleSubscriptionForm(false)
+subscriptionForm.onsubmit = async event => {
+  event.preventDefault()
+  const submit = subscriptionForm.querySelector('[type="submit"]')
+  submit.disabled = true
+  showSubscriptionMessage('')
+  try {
+    const item = await api('subscriptions', 'POST', Object.fromEntries(new FormData(subscriptionForm)))
+    subscriptionForm.reset()
+    showSubscriptionMessage('已添加“' + item.source + '”')
+    if (mode === 'subscriptions') load()
+  } catch (error) {
+    showSubscriptionMessage(error.message, true)
+  } finally {
+    submit.disabled = false
+  }
+}
+
+async function removeSubscription(source, button) {
+  if (!confirm('移除“' + source + '”？已抓取的资讯会保留。')) return
+  button.disabled = true
+  showSubscriptionMessage('')
+  try {
+    await api('subscriptions?' + new URLSearchParams({source}), 'DELETE')
+    showSubscriptionMessage('已移除“' + source + '”')
+    if (mode === 'subscriptions') load()
+  } catch (error) {
+    showSubscriptionMessage(error.message, true)
+  } finally {
+    button.disabled = false
   }
 }
 

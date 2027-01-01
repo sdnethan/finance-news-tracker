@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import Annotated
 
 import sqlalchemy as sa
+from pydantic import BaseModel, Field
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -15,7 +16,8 @@ from events import event_anchors, events_for, followed_events, timeline
 from collector import collect, log, update_history, utcnow
 from navigation import ASSET_MENU, CATEGORY_MENU, asset_values, event_assets
 from rules import COMMODITIES, SUBCATEGORIES, config, specific_assets
-from storage import connect, explain, feed_status, metadata, news, prices, snapshots
+from subscriptions import active_feeds, change_feed
+from storage import connect, explain, feed_overrides, feed_status, metadata, news, prices, snapshots
 from quotes import LABELS, price_key
 
 engine = None
@@ -87,17 +89,6 @@ def status():
                 subcategories=children, asset_menu=ASSET_MENU, category_menu=CATEGORY_MENU)
 
 
-@app.post("/api/refresh", status_code=202)
-async def manual(source: str | None = None):
-    if source is not None and source not in config["feeds"]:
-        raise HTTPException(404, "订阅不存在，请刷新页面")
-    if state["busy"] or wake.is_set():
-        raise HTTPException(409, "正在抓取，请稍后重试")
-    state.update(busy=True, source=source)
-    wake.set()
-    return {"scheduled": True}
-
-
 @app.exception_handler(sa.exc.SQLAlchemyError)
 async def on_db_error(request, error):
     state["error"] = explain(error)
@@ -115,13 +106,42 @@ def database():
 DB = Annotated[sa.Connection, Depends(database)]
 
 
+@app.post("/api/refresh", status_code=202)
+async def manual(db: DB, source: str | None = None):
+    if source is not None and source not in await asyncio.to_thread(active_feeds, db):
+        raise HTTPException(404, "订阅不存在，请刷新页面")
+    if state["busy"] or wake.is_set():
+        raise HTTPException(409, "正在抓取，请稍后重试")
+    state.update(busy=True, source=source)
+    wake.set()
+    return {"scheduled": True}
+
+
+class Subscription(BaseModel):
+    source: str = Field(min_length=1, max_length=200)
+    url: str = Field(min_length=1, max_length=4096)
+
+
+@app.post("/api/subscriptions", status_code=201)
+def add_subscription(db: DB, item: Subscription):
+    return change_feed(db, item.source, item.url)
+
+
+@app.delete("/api/subscriptions")
+def remove_subscription(db: DB, source: str):
+    return change_feed(db, source, None)
+
+
 @app.get("/api/subscriptions")
 def subscriptions(db: DB):
     source_key = news.c.source.collate("utf8mb4_bin")
     counts = dict(db.execute(sa.select(source_key, sa.func.count()).group_by(source_key)).all())
-    reports = {row.source: row for row in db.execute(sa.select(feed_status))}
+    current = sa.select(feed_status).outerjoin(
+        feed_overrides, feed_status.c.source == feed_overrides.c.source
+    ).where(sa.or_(feed_overrides.c.changed.is_(None), feed_status.c.finished >= feed_overrides.c.changed))
+    reports = {row.source: row for row in db.execute(current)}
     items = []
-    for source in config["feeds"]:
+    for source in active_feeds(db):
         report = reports.get(source)
         items.append(dict(source=source, count=counts.get(source, 0),
                           last=report.finished if report else None,
