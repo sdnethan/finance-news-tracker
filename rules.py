@@ -1,6 +1,7 @@
 import hashlib
 import re
 import tomllib
+from functools import cache
 
 with open("config.toml", "rb") as file:
     config = tomllib.load(file)
@@ -11,7 +12,9 @@ def fingerprint(link, title):
     return hashlib.sha256(f"{link.strip()}\n{normalized}".encode()).hexdigest()
 
 
-def matches(text, words):
+@cache
+def keyword_pattern(words):
+    patterns = []
     for word in words:
         pattern = re.escape(word)
         if word in ("上證", "深證", "上证", "深证"):
@@ -19,9 +22,12 @@ def matches(text, words):
             pattern += r"(?!券|明|供|據|据|書|书|件|人|[實实](?![現现時时])|言|物|照|號|号)"
         if word.isascii():
             pattern = rf"(?<![a-z0-9]){pattern}(?![a-z0-9])"
-        if re.search(pattern, text, re.I):
-            return True
-    return False
+        patterns.append(pattern)
+    return re.compile("|".join(patterns), re.I)
+
+
+def matches(text, words):
+    return bool(words and keyword_pattern(tuple(words)).search(text))
 
 
 COMMODITIES = config.get("commodities", {})
