@@ -2,6 +2,7 @@ const $ = selector => document.querySelector(selector)
 const form = $('form')
 const detail = $('#detail')
 let page = 1
+let mode = location.hash.startsWith('#events') ? 'events' : 'news'
 let params = new URLSearchParams()
 let currentRequest = 0
 let statusKey = null
@@ -50,26 +51,49 @@ function showStory(item) {
 async function load() {
   const request = ++currentRequest
   const list = $('#list')
+  $('#export').href = '/api/export?' + params
+  $('#export').textContent = '导出消息 CSV'
+  $('#feed').classList.toggle('active', mode === 'news')
+  $('#events').classList.toggle('active', mode === 'events')
+  const timeline = location.hash.match(/^#events\/([a-f0-9]{64})$/)
+  document.body.classList.toggle('timeline', !!timeline)
+  document.body.classList.toggle('event-list', mode === 'events' && !timeline)
+  if (timeline) {
+    await showTimeline(timeline[1])
+    return
+  }
   detail.replaceChildren()
   list.replaceChildren(node('div', '正在读取…', 'empty'))
   $('footer').hidden = true
   try {
-    const data = await api('news?' + params + '&page=' + page)
+    const data = await api(mode + '?' + params + '&page=' + page)
     if (request !== currentRequest) return
     list.replaceChildren()
     for (const item of data.items) {
       const row = node('button', '', 'row')
-      row.append(meta(item), node('strong', item.title), tags(item))
+      if (mode === 'events') {
+        row.append(node('div', stamp(item.start) + ' — ' + stamp(item.end), 'meta'),
+                   node('strong', item.name + '　·　' + item.count + ' 条'),
+                   node('div', item.title),
+                   node('div', '最高重要度 ' + item.score + '/5', 'meta'))
+      } else {
+        row.append(meta(item), node('strong', item.title), tags(item))
+      }
       row.onclick = event => {
         $('.row.active')?.classList.remove('active')
         row.classList.add('active')
-        showStory(item)
+        if (mode === 'events') {
+          location.hash = 'events/' + item.id
+          return
+        } else {
+          showStory(item)
+        }
         if (event.isTrusted && innerWidth <= 800) detail.scrollIntoView()
       }
       list.append(row)
     }
-    if (data.items.length) list.firstChild.click()
-    else list.append(node('div', '暂无匹配消息', 'empty'))
+    if (data.items.length && mode === 'news') list.firstChild.click()
+    if (!data.items.length) list.append(node('div', '暂无匹配消息', 'empty'))
     $('footer').hidden = false
     $('#page').textContent = '第 ' + page + ' 页'
     $('#prev').disabled = page === 1
@@ -140,7 +164,15 @@ $('#refresh').onclick = async () => {
 }
 $('#prev').onclick = () => { page--; load(); scrollTo(0,0) }
 $('#next').onclick = () => { page++; load(); scrollTo(0,0) }
-$('#feed').onclick = search
+$('#feed').onclick = () => { location.hash = 'news' }
+$('#events').onclick = () => { location.hash = 'events' }
+window.onhashchange = () => {
+  const next = location.hash.startsWith('#events') ? 'events' : 'news'
+  if (next !== mode) page = 1
+  mode = next
+  scrollTo(0,0)
+  load()
+}
 poll()
 setInterval(poll, 3000)
 
@@ -160,4 +192,78 @@ async function showPrices(item) {
   } catch {
     box.textContent = '行情读取失败'
   }
+}
+
+async function showTimeline(id) {
+  const panel = node('div', '正在读取时间线…')
+  const back = node('a', '← 返回事件列表')
+  back.href = '#events'
+  detail.replaceChildren(back, panel)
+  detail.scrollTop = 0
+  try {
+    const data = await api('events/' + id)
+    const download = node('a', '导出本事件 CSV')
+    download.href = '/api/export?event=' + id
+    panel.replaceChildren(node('h2', data.name), download)
+    if (data.label) drawChart(panel, data)
+    panel.append(node('h3', '事件时间线 · ' + data.items.length + ' 条'))
+    for (const item of data.items) {
+      const entry = node('div', '', 'entry')
+      const link = node('a', item.title + ' ↗')
+      link.href = item.link
+      link.target = '_blank'
+      link.rel = 'noopener noreferrer'
+      entry.append(meta(item), link, tags(item), node('p', item.summary))
+      panel.append(entry)
+    }
+  } catch (error) {
+    panel.textContent = error.message
+  }
+}
+
+function drawChart(panel, data) {
+  panel.append(node('h3', data.label + ' · 采集价格'))
+  if (!data.prices.length) {
+    panel.append(node('div', '该时段暂无行情快照', 'meta'))
+    return
+  }
+  const points = data.prices.map(p => [Date.parse(p.captured + 'Z'), Number(p.price)])
+  const messages = data.items.map(item => Date.parse(item.published + 'Z'))
+  const first = Math.min(messages[0], points[0][0])
+  const last = Math.max(messages.at(-1), points.at(-1)[0])
+  const low = points.reduce((a,p) => Math.min(a,p[1]), Infinity)
+  const high = points.reduce((a,p) => Math.max(a,p[1]), -Infinity)
+  const x = t => 12 + 476 * (t - first) / (last - first || 1)
+  const y = p => high === low ? 88 : 154 - 132 * (p - low) / (high - low)
+  const canvas = node('canvas', '')
+  canvas.width = 1000
+  canvas.height = 360
+  const ctx = canvas.getContext('2d')
+  ctx.scale(2,2)
+  ctx.fillStyle = '#f5f9fc'
+  ctx.fillRect(0,0,500,180)
+  ctx.fillStyle = '#e4aa52'
+  for (const t of messages) ctx.fillRect(x(t), 8, 1.5, 164)
+  ctx.strokeStyle = ctx.fillStyle = '#007969'
+  ctx.lineWidth = 3
+  ctx.beginPath()
+  for (const [time, value] of points) ctx.lineTo(x(time), y(value))
+  ctx.stroke()
+  for (const [time, value] of points) {
+    ctx.beginPath()
+    ctx.arc(x(time), y(value), 4, 0, Math.PI*2)
+    ctx.fill()
+  }
+  const report = node('div', '', 'meta')
+  function display(point) {
+    report.textContent = new Date(point[0]).toLocaleString('zh-CN') + '　' + point[1]
+  }
+  display(points.at(-1))
+  canvas.onpointermove = event => {
+    const pos = event.offsetX / canvas.clientWidth * 500
+    display(points.reduce((a,b) => Math.abs(x(a[0])-pos) < Math.abs(x(b[0])-pos) ? a : b))
+  }
+  panel.append(node('div', '价格范围 ' + low + ' – ' + high + '　橙线为消息发布时间', 'meta'),
+               canvas, node('small', new Date(first).toLocaleString('zh-CN') + ' — ' +
+               new Date(last).toLocaleString('zh-CN')), report)
 }

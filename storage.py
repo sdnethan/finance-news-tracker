@@ -33,8 +33,19 @@ def connect():
         host=os.environ["DB_HOST"], port=int(os.environ["DB_PORT"]),
         database=os.environ["DB_NAME"], query={"charset": "utf8mb4"},
     )
-    return sa.create_engine(url, connect_args=options, pool_pre_ping=True,
-                            pool_recycle=600, pool_size=5, pool_timeout=6, hide_parameters=True)
+    engine = sa.create_engine(url, connect_args=options, pool_pre_ping=True,
+                              pool_recycle=600, pool_size=5, pool_timeout=6, hide_parameters=True)
+    if tls == "true":
+        sa.event.listen(engine, "connect", require_tls)
+    return engine
+
+
+def require_tls(connection, record):
+    with connection.cursor() as cursor:
+        cursor.execute("SHOW SESSION STATUS LIKE 'Ssl_cipher'")
+        row = cursor.fetchone()
+        if not row or not row[1]:
+            raise ssl.SSLError("TLS required")
 
 
 def explain(error):

@@ -10,7 +10,7 @@
 <body>
 <header>
   <h1><span class="logo">⌁</span> 财讯脉络</h1>
-  <nav><button id="feed" class="active">消息流</button></nav>
+  <nav><button id="feed" class="active">消息流</button><button id="events">事件追溯</button></nav>
   <button id="refresh">↻　立即抓取</button>
 </header>
 <div class="layout">
@@ -24,6 +24,7 @@
       <select name="score" aria-label="最低重要度"><option value="1">全部重要度</option><option value="2">2 分及以上</option><option value="3">3 分及以上</option><option value="4">4 分及以上</option><option value="5">仅 5 分</option></select>
       <button class="primary">查询</button>
       <button type="reset">重置</button>
+      <a id="export" href="/api/export">导出 CSV</a>
     </form>
     <div class="status" id="status"></div>
     <div class="columns">

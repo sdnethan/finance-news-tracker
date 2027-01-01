@@ -1,17 +1,21 @@
 import asyncio
+import csv
+import io
 import json
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Annotated
 
 import sqlalchemy as sa
 from fastapi import Depends, FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from events import events_for, timeline
 from collector import collect, log, utcnow
 from rules import config
-from storage import connect, explain, metadata, news
+from storage import connect, explain, metadata, news, prices, snapshots
+from quotes import LABELS
 
 engine = None
 wake = asyncio.Event()
@@ -121,8 +125,60 @@ def stories(db: DB, condition: Filter, page: int = Query(1, ge=1)):
 
 @app.get("/api/news/{story_id}/prices")
 def story_prices(story_id: str, db: DB):
-    from quotes import LABELS
-    from storage import prices, snapshots
-
     query = sa.select(prices).join(snapshots).where(snapshots.c.news_id == story_id)
     return [dict(**row, label=LABELS[row.asset]) for row in db.execute(query).mappings()]
+
+
+@app.get("/api/events")
+def events(db: DB, condition: Filter, page: int = Query(1, ge=1), asset: str = ""):
+    groups = events_for(db, condition)
+    if asset:
+        groups = [group for group in groups if group["asset"] == asset]
+    items = []
+    for group in groups[(page - 1) * 40:page * 40]:
+        group["count"] = len(group.pop("ids"))
+        items.append(group)
+    return dict(items=items, more=len(groups) > page * 40)
+
+
+def find_event(db, event_id):
+    for group in events_for(db, sa.true()):
+        if group["id"] == event_id:
+            return group
+    raise HTTPException(404, "事件已更新，请返回列表重新选择")
+
+
+@app.get("/api/events/{event_id}")
+def event_detail(event_id: str, db: DB):
+    return timeline(db, find_event(db, event_id))
+
+
+def csv_value(value):
+    if isinstance(value, list):
+        value = "、".join(value)
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
+@app.get("/api/export")
+def export(db: DB, condition: Filter, event: str = ""):
+    if event:
+        condition = news.c.id.in_(find_event(db, event)["ids"])
+    c = news.c
+    query = sa.select(c.published, c.source, c.title, c.summary, c.link, c.assets,
+                      c.tags, c.score, c.sentiment).where(condition).order_by(c.published.desc())
+
+    def generate():
+        buffer = io.StringIO()
+        writer = csv.writer(buffer)
+        yield "\ufeff发布时间(UTC),来源,标题,摘要,链接,品种,分类,重要度,情绪\r\n"
+        with db.execute(query.execution_options(yield_per=500)) as rows:
+            for row in rows:
+                writer.writerow([csv_value(value) for value in row])
+                yield buffer.getvalue()
+                buffer.seek(0)
+                buffer.truncate()
+
+    return StreamingResponse(generate(), media_type="text/csv",
+                             headers={"Content-Disposition": "attachment; filename=news.csv"})
