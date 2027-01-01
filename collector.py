@@ -1,0 +1,82 @@
+import logging
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
+
+import feedparser
+import httpx
+import sqlalchemy as sa
+from bs4 import BeautifulSoup
+from sqlalchemy.dialects.mysql import insert
+
+from rules import classify, config, fingerprint
+from storage import news
+
+log = logging.getLogger("uvicorn.error")
+
+
+def utcnow():
+    return datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+
+
+def fetch(name, url, parse):
+    for attempt in range(3):
+        try:
+            response = httpx.get(url, timeout=8, follow_redirects=True,
+                                 headers={"User-Agent": "Mozilla/5.0 FinanceTracker/1.0"})
+            response.raise_for_status()
+            return parse(response)
+        except Exception as error:
+            status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else ""
+            log.warning("%s 第 %d 次请求失败 %s %s", name, attempt + 1, type(error).__name__, status)
+            if attempt < 2:
+                time.sleep(2 ** attempt)
+    return []
+
+
+def read_feed(item):
+    source, url = item
+
+    def parse(response):
+        entries = feedparser.parse(response.content).entries
+        if not entries:
+            raise ValueError("empty RSS")
+        return entries
+
+    rows = {}
+    for entry in fetch(source, url, parse):
+        try:
+            title = entry.get("title", "").strip()[:1000]
+            link = entry.get("link", "").strip()
+            if not title or urlsplit(link).scheme not in ("http", "https") or len(link) > 4096:
+                continue
+            key = fingerprint(link, title)
+            date = entry.get("published_parsed") or entry.get("updated_parsed")
+            summary = BeautifulSoup(entry.get("summary", ""), "html.parser").get_text(" ", strip=True)[:600]
+            rows[key] = dict(id=key, title=title, link=link, source=source, summary=summary,
+                             published=datetime(*date[:6]) if date else utcnow(),
+                             **classify(title + " " + summary))
+        except (TypeError, ValueError, OverflowError):
+            log.warning("%s 跳过格式错误的条目", source)
+    return rows
+
+
+def collect(engine):
+    rows = {}
+    failed = []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        feeds = config["feeds"]
+        for name, batch in zip(feeds, pool.map(read_feed, feeds.items())):
+            if not batch:
+                failed.append(name)
+            rows.update(batch)
+    with engine.begin() as db:
+        known = db.scalars(sa.select(news.c.id).where(news.c.id.in_(list(rows))))
+        for key in known:
+            del rows[key]
+        if rows:
+            statement = insert(news).values(list(rows.values()))
+            db.execute(statement.on_duplicate_key_update(id=news.c.id))
+    log.info("新增 %d 条，失败源 %s", len(rows), failed)
+    return len(rows), failed

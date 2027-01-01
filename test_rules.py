@@ -1,0 +1,26 @@
+import unittest
+
+from rules import classify, fingerprint
+
+
+class RulesTest(unittest.TestCase):
+    def test_fed(self):
+        result = classify("美联储加息")
+        self.assertTrue({"宏观政策", "股市", "比特币", "央行与利率"} <= set(result["tags"]))
+        self.assertEqual((result["score"], result["sentiment"]), (4, "利空"))
+
+    def test_markets(self):
+        result = classify("A股、港股、美股股指期货上涨，Brent oil futures")
+        self.assertEqual(set(result["assets"]), {"A股", "港股", "美股", "股指期货", "商品期货", "布伦特原油"})
+        self.assertEqual(result["sentiment"], "利好")
+
+    def test_boundary_and_mixed(self):
+        self.assertEqual(classify("whether together")["tags"], ["其他"])
+        result = classify("ETH 暴跌后上涨")
+        self.assertEqual((result["score"], result["sentiment"]), (5, "中性"))
+
+    def test_dedup(self):
+        key = fingerprint(" https://a ", "BTC   News")
+        self.assertEqual(key, fingerprint("https://a", "btc news"))
+        self.assertNotEqual(key, fingerprint("https://b", "btc news"))
+        self.assertNotEqual(key, fingerprint("https://a", "btc news 2"))

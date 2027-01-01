@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>财讯脉络 · 全球财经追踪</title>
+<link rel="stylesheet" href="/static/style.css">
+<script defer src="/static/app.js"></script>
+</head>
+<body>
+<header>
+  <h1><span class="logo">⌁</span> 财讯脉络</h1>
+  <nav><button id="feed" class="active">消息流</button></nav>
+  <button id="refresh">↻　立即抓取</button>
+</header>
+<div class="layout">
+  <aside><h3>关注品种</h3><div id="assets"></div><h3>消息分类</h3><div id="categories"></div></aside>
+  <main>
+    <form>
+      <input name="q" type="search" placeholder="搜索标题、摘要…" aria-label="关键词">
+      <input name="start" type="date" title="起始日期">
+      <span>至</span>
+      <input name="end" type="date" title="截止日期">
+      <select name="score" aria-label="最低重要度"><option value="1">全部重要度</option><option value="2">2 分及以上</option><option value="3">3 分及以上</option><option value="4">4 分及以上</option><option value="5">仅 5 分</option></select>
+      <button class="primary">查询</button>
+      <button type="reset">重置</button>
+    </form>
+    <div class="status" id="status"></div>
+    <div class="columns">
+      <section>
+        <div id="list"></div>
+        <footer><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></footer>
+      </section>
+      <article id="detail"></article>
+    </div>
+  </main>
+</div>
+</body></html>
