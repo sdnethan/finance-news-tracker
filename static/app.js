@@ -38,13 +38,24 @@ function tags(item) {
   return line
 }
 
-function showStory(item) {
+function showStory(item, featured) {
   const link = node('a', '阅读原文 ↗')
   link.href = item.link
   link.target = '_blank'
   link.rel = 'noopener noreferrer'
   detail.replaceChildren(meta(item), node('h2', item.title), tags(item),
                          node('p', item.summary || '此来源未提供摘要'), link)
+  detail.scrollTop = 0
+  if (item.id === featured.id) {
+    detail.prepend(node('div', '最重要消息', 'priority'))
+  } else {
+    const back = node('button', '返回最重要消息', 'priority')
+    back.onclick = () => showStory(featured, featured)
+    detail.prepend(back)
+  }
+  for (const row of document.querySelectorAll('.row')) {
+    row.classList.toggle('active', row.dataset.id === item.id)
+  }
   showPrices(item)
 }
 
@@ -71,6 +82,7 @@ async function load() {
     list.replaceChildren()
     for (const item of data.items) {
       const row = node('button', '', 'row')
+      row.dataset.id = item.id
       if (mode === 'events') {
         row.append(node('div', stamp(item.start) + ' — ' + stamp(item.end), 'meta'),
                    node('strong', item.name + '　·　' + item.count + ' 条'),
@@ -86,13 +98,13 @@ async function load() {
           location.hash = 'events/' + item.id
           return
         } else {
-          showStory(item)
+          showStory(item, data.featured)
         }
         if (event.isTrusted && innerWidth <= 800) detail.scrollIntoView()
       }
       list.append(row)
     }
-    if (data.items.length && mode === 'news') list.firstChild.click()
+    if (data.featured) showStory(data.featured, data.featured)
     if (!data.items.length) list.append(node('div', '暂无匹配消息', 'empty'))
     $('footer').hidden = false
     $('#page').textContent = '第 ' + page + ' 页'

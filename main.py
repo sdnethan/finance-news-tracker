@@ -118,9 +118,14 @@ Filter = Annotated[sa.ColumnElement, Depends(filters)]
 
 @app.get("/api/news")
 def stories(db: DB, condition: Filter, page: int = Query(1, ge=1)):
-    query = sa.select(news).where(condition).order_by(news.c.published.desc(), news.c.id)
+    filtered = sa.select(news).where(condition)
+    chronological = (news.c.published.desc(), news.c.id)
+    priority = filtered.order_by(news.c.score.desc(), *chronological).limit(1)
+    featured = db.execute(priority).mappings().first()
+    query = filtered.order_by(*chronological)
     rows = db.execute(query.offset((page - 1) * 40).limit(41)).mappings().all()
-    return dict(items=[dict(row) for row in rows[:40]], more=len(rows) > 40)
+    return dict(items=[dict(row) for row in rows[:40]], more=len(rows) > 40,
+                featured=dict(featured) if featured else None)
 
 
 @app.get("/api/news/{story_id}/prices")
