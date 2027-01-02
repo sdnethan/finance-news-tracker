@@ -8,10 +8,13 @@ from typing import Annotated
 
 import sqlalchemy as sa
 from pydantic import BaseModel, Field
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import APIRouter, Request, Response, Depends, FastAPI, HTTPException, Query
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from auth import Credentials, admin, login_user, logout_user, save_account, signed_in
 from events import event_anchors, events_for, followed_events, timeline
 from collector import collect, log, update_history, utcnow
 from navigation import ASSET_MENU, CATEGORY_MENU, asset_values, event_assets
@@ -26,6 +29,19 @@ wake = asyncio.Event()
 state = dict(error="", busy=False, source=None, last=None, added=0, failed=[])
 
 
+alerts = []
+
+
+def important_news(rows):
+    global alerts
+    important = [row for row in rows if row["score"] >= 4]
+    if important:
+        top = max(important, key=lambda row: (row["score"], row["published"]))
+        alert = dict(seq=alerts[-1]["seq"] + 1 if alerts else 1,
+                     title=top["title"], source=top["source"], count=len(important))
+        alerts = [*alerts[-19:], alert]
+
+
 def refresh(source):
     global engine, history_ready
     if engine is None:
@@ -35,7 +51,7 @@ def refresh(source):
     if not history_ready:
         update_history(engine)
         history_ready = True
-    added, failed = collect(engine, source)
+    added, failed = collect(engine, source, important_news)
     state.update(added=added, failed=failed, last=utcnow())
 
 
@@ -72,19 +88,37 @@ async def lifespan(app):
     task.cancel()
 
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(lifespan=lifespan, openapi_url=None)
+readers = APIRouter(dependencies=[Depends(signed_in)])
+managers = APIRouter(dependencies=[Depends(admin)])
 app.mount("/static", StaticFiles(directory="static"))
 
 
+@app.middleware("http")
+async def browser_policy(request: Request, call_next):
+    if request.method not in {"GET", "HEAD"} and request.headers.get("sec-fetch-site") in {
+        "cross-site", "same-site"
+    }:
+        return JSONResponse({"detail": "请在本站操作"}, status_code=403)
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+
+
 @app.get("/")
-def home():
+def home(request: Request):
+    try:
+        signed_in(request)
+    except HTTPException:
+        return FileResponse("static/login.html")
     return FileResponse("static/index.html")
 
 
-@app.get("/api/status")
-def status():
+@readers.get("/api/status")
+def status(username: str = Depends(signed_in)):
     children = {parent: list(items) for parent, items in SUBCATEGORIES.items()}
-    return dict(**state, categories=[*config["categories"], "其他"],
+    return dict(**state, alerts=alerts, username=username, categories=[*config["categories"], "其他"],
                 assets=list(config["instruments"]), commodities=list(COMMODITIES),
                 subcategories=children, asset_menu=ASSET_MENU, category_menu=CATEGORY_MENU)
 
@@ -106,7 +140,33 @@ def database():
 DB = Annotated[sa.Connection, Depends(database)]
 
 
-@app.post("/api/refresh", status_code=202)
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request, error):
+    if request.url.path in {"/api/login", "/api/users"}:
+        return JSONResponse({"detail": "请检查用户名和密码格式"}, status_code=422)
+    return await request_validation_exception_handler(request, error)
+
+
+@app.post("/api/login")
+def login(db: DB, credentials: Credentials, request: Request, response: Response):
+    return login_user(db, credentials, request, response)
+
+
+@app.post("/api/logout")
+def logout(request: Request, response: Response):
+    return logout_user(request, response)
+
+
+@managers.post("/api/users", status_code=201)
+def create_reader(db: DB, credentials: Credentials):
+    if credentials.username.lower() == "admin":
+        raise HTTPException(409, "管理员账号保留")
+    with db.begin():
+        save_account(db, credentials)
+    return {"username": credentials.username}
+
+
+@managers.post("/api/refresh", status_code=202)
 async def manual(db: DB, source: str | None = None):
     if source is not None and source not in await asyncio.to_thread(active_feeds, db):
         raise HTTPException(404, "订阅不存在，请刷新页面")
@@ -122,17 +182,17 @@ class Subscription(BaseModel):
     url: str = Field(min_length=1, max_length=4096)
 
 
-@app.post("/api/subscriptions", status_code=201)
+@managers.post("/api/subscriptions", status_code=201)
 def add_subscription(db: DB, item: Subscription):
     return change_feed(db, item.source, item.url)
 
 
-@app.delete("/api/subscriptions")
+@managers.delete("/api/subscriptions")
 def remove_subscription(db: DB, source: str):
     return change_feed(db, source, None)
 
 
-@app.get("/api/subscriptions")
+@managers.get("/api/subscriptions")
 def subscriptions(db: DB):
     source_key = news.c.source.collate("utf8mb4_bin")
     counts = dict(db.execute(sa.select(source_key, sa.func.count()).group_by(source_key)).all())
@@ -176,7 +236,7 @@ def filters(q: str = "", category: str = "", asset: str = "", asset_group: str =
 Filter = Annotated[sa.ColumnElement, Depends(filters)]
 
 
-@app.get("/api/news")
+@readers.get("/api/news")
 def stories(db: DB, condition: Filter, page: int = Query(1, ge=1)):
     filtered = sa.select(news).where(condition)
     chronological = (news.c.published.desc(), news.c.id)
@@ -188,7 +248,7 @@ def stories(db: DB, condition: Filter, page: int = Query(1, ge=1)):
                 featured=dict(featured) if featured else None)
 
 
-@app.get("/api/news/{story_id}/prices")
+@readers.get("/api/news/{story_id}/prices")
 def story_prices(story_id: str, db: DB):
     query = sa.select(prices).join(snapshots).where(snapshots.c.news_id == story_id)
     assets = db.scalar(sa.select(news.c.assets).where(news.c.id == story_id)) or []
@@ -201,7 +261,7 @@ def story_prices(story_id: str, db: DB):
     return list(first.values())
 
 
-@app.get("/api/events")
+@readers.get("/api/events")
 def events(db: DB, condition: Filter, page: int = Query(1, ge=1),
            asset: str = "", asset_group: str = ""):
     groups = events_for(db, condition)
@@ -222,7 +282,7 @@ def find_event(db, event_id):
     raise HTTPException(404, "事件已更新，请返回列表重新选择")
 
 
-@app.get("/api/events/{event_id}")
+@readers.get("/api/events/{event_id}")
 def event_detail(event_id: str, db: DB):
     event = find_event(db, event_id)
     return dict(**timeline(db, event), id=event["id"], anchors=event_anchors(event))
@@ -236,7 +296,7 @@ def csv_value(value):
     return value
 
 
-@app.get("/api/export")
+@readers.get("/api/export")
 def export(db: DB, condition: Filter, event: str = ""):
     if event:
         condition = news.c.id.in_(find_event(db, event)["ids"])
@@ -259,7 +319,7 @@ def export(db: DB, condition: Filter, event: str = ""):
                              headers={"Content-Disposition": "attachment; filename=news.csv"})
 
 
-@app.post("/api/following")
+@readers.post("/api/following")
 def following(db: DB, condition: Filter, selections: dict[str, list[str]],
               page: int = Query(1, ge=1), download: bool = False):
     assets = set(selections.get("asset", []))
@@ -284,3 +344,7 @@ def following(db: DB, condition: Filter, selections: dict[str, list[str]],
     if download:
         return export(db, condition)
     return dict(**stories(db, condition, page), resolved=resolved)
+
+
+app.include_router(readers)
+app.include_router(managers)

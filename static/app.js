@@ -2,11 +2,11 @@ const $ = selector => document.querySelector(selector)
 const form = $('form')
 const detail = $('#detail')
 let page = 1
+let menus
 let mode = currentMode()
 let params = new URLSearchParams()
 let currentRequest = 0
 let statusKey = null
-let menus
 
 function node(tag, text, style = '') {
   const el = document.createElement(tag)
@@ -22,6 +22,7 @@ async function api(path, method = 'GET', body) {
     options.body = JSON.stringify(body)
   }
   const response = await fetch('/api/' + path, options)
+  if (response.status === 401) location.replace('/')
   const data = await response.json()
   if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : '请检查筛选条件')
   return data
@@ -65,12 +66,12 @@ function showStory(item, featured) {
 }
 
 function currentMode() {
-  if (location.hash === '#subscriptions') return 'subscriptions'
+  if (location.hash === '#subscriptions' && menus?.username === 'admin') return 'subscriptions'
   if (location.hash.startsWith('#events')) return 'events'
   return location.hash === '#following' ? 'following' : 'news'
 }
 
-const storageKey = 'jingcai.following.v1'
+let storageKey = 'jingcai.following.v1'
 function readFollowing() {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey))
@@ -83,7 +84,7 @@ function readFollowing() {
   return []
 }
 
-let watched = readFollowing()
+let watched = []
 
 function saveFollowing(items) {
   watched = items
@@ -482,11 +483,102 @@ async function startCollection(source = null) {
   }
 }
 
+let lastAlert = null
+let notificationKey
+
+function setupAccount(username) {
+  if (username !== 'admin') storageKey += '.' + username
+  watched = readFollowing()
+  $('#username').textContent = username
+  $('#account').hidden = false
+  for (const selector of ['#subscriptions', '#refresh', '#add-user']) {
+    $(selector).hidden = username !== 'admin'
+  }
+  notificationKey = 'jingcai.notify.' + username
+  $('#notify').onclick = async () => {
+    try {
+      if (localStorage.getItem(notificationKey)) {
+        localStorage.removeItem(notificationKey)
+      } else if (await Notification.requestPermission() === 'granted') {
+        localStorage.setItem(notificationKey, 'on')
+      }
+      checkAlerts([])
+    } catch {
+      $('#notify').textContent = '通知不可用'
+    }
+  }
+}
+
+function checkAlerts(alerts) {
+  const button = $('#notify')
+  try {
+    if (!window.isSecureContext || !window.Notification) {
+      button.disabled = true
+      button.textContent = '当前环境不支持通知'
+      return
+    }
+    const enabled = Notification.permission === 'granted' && !!localStorage.getItem(notificationKey)
+    button.disabled = Notification.permission === 'denied'
+    button.textContent = button.disabled ? '请在浏览器中允许通知' :
+      enabled ? '关闭重要资讯通知' : '开启重要资讯通知'
+    const previous = lastAlert
+    lastAlert = Math.max(previous ?? 0, alerts.at(-1)?.seq ?? 0)
+    if (!enabled || previous === null) return
+    for (const alert of alerts) {
+      if (alert.seq <= previous) continue
+      const notification = new Notification('鲸财资讯 · ' + alert.count + ' 条重要资讯', {
+        body: alert.source + ' · ' + alert.title, tag: 'jingcai-' + alert.seq
+      })
+      notification.onclick = () => {
+        window.focus()
+        location.hash = 'news'
+        notification.close()
+      }
+    }
+  } catch {
+    button.textContent = '通知不可用'
+  }
+}
+
+$('#logout').onclick = async () => {
+  try {
+    await api('logout', 'POST')
+    location.replace('/')
+  } catch (error) {
+    $('#status').textContent = error.message
+  }
+}
+$('#add-user').onclick = () => {
+  $('#account').open = false
+  $('#create-user').reset()
+  $('#create-user output').textContent = ''
+  $('#new-user').showModal()
+}
+$('#cancel-user').onclick = () => $('#new-user').close()
+$('#create-user').onsubmit = async event => {
+  event.preventDefault()
+  const form = event.target
+  const output = form.querySelector('output')
+  try {
+    const user = await api('users', 'POST', Object.fromEntries(new FormData(form)))
+    form.reset()
+    output.textContent = '已创建账号 ' + user.username
+  } catch (error) {
+    output.textContent = error.message
+  }
+}
+
 async function poll() {
   try {
     const s = await api('status')
-    if (statusKey === null) {
+    if (menus && menus.username !== s.username) return location.reload()
+    if (!menus) {
       menus = s
+      mode = currentMode()
+      setupAccount(s.username)
+    }
+    checkAlerts(s.alerts)
+    if (statusKey === null) {
       renderSidebar()
     }
     updateControls(s.busy, s.source)

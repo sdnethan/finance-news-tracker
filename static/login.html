@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>登录 · 鲸财资讯</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login">
+<form id="login" method="post">
+  <h1><span class="logo">⌁</span> 鲸财资讯</h1>
+  <label>用户名<input name="username" autocomplete="username" maxlength="48" required autofocus></label>
+  <label>密码<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label>
+  <button class="primary">登录</button>
+  <output role="alert"></output>
+</form>
+<script>
+const login = document.querySelector('#login')
+login.onsubmit = async event => {
+  event.preventDefault()
+  const output = login.querySelector('output')
+  output.textContent = ''
+  login.querySelector('button').disabled = true
+  try {
+    const response = await fetch('/api/login', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(Object.fromEntries(new FormData(login)))
+    })
+    if (response.ok) return location.reload()
+    const data = await response.json()
+    output.textContent = typeof data.detail === 'string' ? data.detail : '用户名或密码错误'
+  } catch {
+    output.textContent = '无法连接服务，请重试'
+  } finally {
+    login.querySelector('button').disabled = false
+  }
+}
+</script>
+</body>
+</html>

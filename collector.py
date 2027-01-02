@@ -77,7 +77,7 @@ def fetch_subscription(item):
     return rows, utcnow()
 
 
-def collect(engine, source=None):
+def collect(engine, source=None, on_commit=None):
     rows = {}
     failed = []
     results = []
@@ -112,6 +112,8 @@ def collect(engine, source=None):
             db.execute(report.on_duplicate_key_update(
                 finished=report.inserted.finished, success=report.inserted.success
             ))
+    if on_commit and rows:
+        on_commit(rows.values())
     log.info("新增 %d 条，失败源 %s", len(rows), failed)
     return len(rows), failed
 
