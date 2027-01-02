@@ -86,29 +86,42 @@ def admin(username: str = Depends(signed_in)):
         raise HTTPException(403, "仅 admin 可执行此操作")
 
 
-# Keep a bounded one-minute failure window per client in this single-process app.
-failures = OrderedDict()
+# Keep a bounded one-minute attempt window per client and username in this single-process app.
+attempts = OrderedDict()
 
 
 def login_user(db, credentials, request: Request, response: Response):
     client = request.client.host if request.client else "unknown"
+    key = (client, credentials.username)
     with session_lock:
-        recent = failures.get(client, [])
-        if len(recent) >= 5 and recent[0] > time.monotonic() - 60:
-            raise HTTPException(429, "登录失败次数过多，请稍后重试")
+        now = time.monotonic()
+        recent = [t for t in attempts.get(key, []) if t > now - 60]
+        if len(recent) >= 5:
+            raise HTTPException(429, "登录尝试次数过多，请稍后重试")
+        # Reserve before verification so concurrent attempts share the same budget.
+        recent.append(now)
+        attempts[key] = recent
+        attempts.move_to_end(key)
+        if len(attempts) > 4096:
+            attempts.popitem(last=False)
 
-    row = db.execute(sa.select(accounts).where(
-        accounts.c.username == credentials.username
-    )).first()
-    digest = derive(credentials.password, row.salt if row else bytes(16))
-    if not row or not secrets.compare_digest(digest, row.password_hash):
-        with session_lock:
-            now = time.monotonic()
-            recent = failures.pop(client, [])
-            failures[client] = [t for t in recent[-4:] if t > now - 60] + [now]
-            if len(failures) > 4096:
-                failures.popitem(last=False)
-        raise HTTPException(401, "用户名或密码错误")
+    failed = False
+    try:
+        row = db.execute(sa.select(accounts).where(
+            accounts.c.username == credentials.username
+        )).first()
+        digest = derive(credentials.password, row.salt if row else bytes(16))
+        failed = not row or not secrets.compare_digest(digest, row.password_hash)
+        if failed:
+            raise HTTPException(401, "用户名或密码错误")
+    finally:
+        if not failed:
+            with session_lock:
+                current = attempts.get(key, [])
+                if now in current:
+                    current.remove(now)
+                    if not current:
+                        del attempts[key]
     now = time.monotonic()
     token = secrets.token_urlsafe(32)
     with session_lock:

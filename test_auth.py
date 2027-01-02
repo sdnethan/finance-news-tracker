@@ -31,7 +31,7 @@ class PermissionTest(unittest.TestCase):
         main.app.dependency_overrides[main.database] = database
         self.addCleanup(main.app.dependency_overrides.clear)
         self.addCleanup(auth.sessions.clear)
-        self.addCleanup(auth.failures.clear)
+        self.addCleanup(auth.attempts.clear)
         self.client = TestClient(main.app)
         self.addCleanup(self.client.close)
 
@@ -102,8 +102,23 @@ class PermissionTest(unittest.TestCase):
                 self.assertEqual(self.client.post("/api/login", json=body).status_code, 401)
         self.assertEqual(self.client.post("/api/login", json=body).status_code, 429)
         body["password"] = self.password
+        self.login("reader")
         other = TestClient(main.app, client=("192.0.2.2", 5000))
         self.addCleanup(other.close)
         self.assertEqual(other.post("/api/login", json=body).status_code, 200)
         body["username"] = "other"
         self.assertEqual(other.post("/api/users", json=body).status_code, 201)
+
+    def test_inflight_login_reserves_the_last_attempt(self):
+        body = {"username": "admin", "password": secrets.token_urlsafe(20)}
+        with patch("auth.derive", return_value=bytes(32)):
+            for _ in range(4):
+                self.assertEqual(self.client.post("/api/login", json=body).status_code, 401)
+
+        def during_verification(password, salt):
+            with patch("auth.derive", return_value=bytes(32)):
+                self.assertEqual(self.client.post("/api/login", json=body).status_code, 429)
+            return bytes(32)
+
+        with patch("auth.derive", side_effect=during_verification):
+            self.assertEqual(self.client.post("/api/login", json=body).status_code, 401)
