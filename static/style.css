@@ -8,7 +8,7 @@ button:disabled {opacity:.45;cursor:default}
 header,nav,form,footer,.meta,.tags,h1 {display:flex;align-items:center;gap:10px}
 header {position:sticky;top:0;z-index:10;padding:0 3%;height:var(--header-height);background:#11263e;color:white;gap:3vw}
 h1 {font-size:20px;letter-spacing:1px}
-.logo {display:grid;place-items:center;background:#49e3c2;color:#0c3240;border-radius:9px;font: bold 32px/36px sans-serif;width:36px}
+.logo {display:block;width:42px;height:auto}
 nav button {border:0;border-radius:0;background:none;color:#bfd0e1;height:70px}
 nav .active,nav button:hover {border-bottom:3px solid #48dfc1;color:white}
 #refresh {margin-left:auto;background:#22415b;border-color:#456178;color:white}
@@ -64,7 +64,7 @@ footer {justify-content:center;padding:15px}
 @media(max-width:800px){
   header {gap:4px;padding:0 8px}
   h1 {font-size:16px}
-  .logo {display:none}
+  .logo {width:30px}
   nav button,#refresh {padding:6px}
   .layout {display:block}
   aside {min-height:0;padding:8px}
