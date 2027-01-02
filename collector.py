@@ -12,7 +12,7 @@ from bs4 import BeautifulSoup
 from sqlalchemy.dialects.mysql import insert
 
 from rules import classify, config, fingerprint
-from storage import feed_status, news
+from storage import feed_status, news, notification_batches
 from subscriptions import active_feeds, edit_lock, fetch_public_feed
 from quotes import get_quotes, save_quotes, YAHOO
 
@@ -77,7 +77,7 @@ def fetch_subscription(item):
     return rows, utcnow()
 
 
-def collect(engine, source=None, on_commit=None):
+def collect(engine, source=None):
     rows = {}
     failed = []
     results = []
@@ -106,14 +106,18 @@ def collect(engine, source=None, on_commit=None):
         if rows:
             statement = insert(news).values(list(rows.values()))
             db.execute(statement.on_duplicate_key_update(id=news.c.id))
+            important = sorted((row for row in rows.values() if row["score"] >= 4),
+                               key=lambda row: (row["score"], row["published"]), reverse=True)
+            if important:
+                stories = [{key: row[key] for key in ("id", "title", "source", "score")}
+                           for row in important]
+                db.execute(notification_batches.insert().values(created=captured, stories=stories))
         save_quotes(db, quotes, captured, observed)
         if results:
             report = insert(feed_status).values(results)
             db.execute(report.on_duplicate_key_update(
                 finished=report.inserted.finished, success=report.inserted.success
             ))
-    if on_commit and rows:
-        on_commit(rows.values())
     log.info("新增 %d 条，失败源 %s", len(rows), failed)
     return len(rows), failed
 

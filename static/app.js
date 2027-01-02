@@ -1,6 +1,7 @@
 const $ = selector => document.querySelector(selector)
 const form = $('form')
 const detail = $('#detail')
+const notificationCenter = $('#notification-center')
 let page = 1
 let menus
 let mode = currentMode()
@@ -22,7 +23,7 @@ async function api(path, method = 'GET', body) {
     options.body = JSON.stringify(body)
   }
   const response = await fetch('/api/' + path, options)
-  if (response.status === 401) location.replace('/')
+  if (response.status === 401) location.reload()
   const data = await response.json()
   if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : '请检查筛选条件')
   return data
@@ -34,7 +35,7 @@ function stamp(date) {
 
 function meta(item) {
   const line = node('div', item.source + ' · ' + stamp(item.published), 'meta')
-  line.append(node('b', '重要度 ' + item.score + '/5'))
+  line.append(node('b', '重要度 ' + item.score + '/5'), viewedBadge(item.id))
   return line
 }
 
@@ -44,19 +45,34 @@ function tags(item) {
   return line
 }
 
-function showStory(item, featured) {
-  const link = node('a', '阅读原文 ↗')
+function originalLink(item, label) {
+  const link = node('a', label + ' ↗')
   link.href = item.link
   link.target = '_blank'
   link.rel = 'noopener noreferrer'
+  link.addEventListener('click', () => markViewed(item.id))
+  link.addEventListener('auxclick', event => {
+    if (event.button === 1) markViewed(item.id)
+  })
+  return link
+}
+
+function showStory(item, featured) {
   detail.replaceChildren(meta(item), node('h2', item.title), tags(item),
-                         node('p', item.summary || '此来源未提供摘要'), link)
+                         node('p', item.summary || '此来源未提供摘要'), originalLink(item, '阅读原文'))
   detail.scrollTop = 0
-  if (item.id === featured.id) {
+  if (!featured) {
+    const back = node('a', '← 返回资讯列表', 'story-back')
+    back.href = '#news'
+    detail.prepend(back)
+  } else if (item.id === featured.id) {
     detail.prepend(node('div', '最重要消息', 'priority'))
   } else {
     const back = node('button', '返回最重要消息', 'priority')
-    back.onclick = () => showStory(featured, featured)
+    back.onclick = () => {
+      markViewed(featured.id)
+      showStory(featured, featured)
+    }
     detail.prepend(back)
   }
   for (const row of document.querySelectorAll('.row')) {
@@ -193,7 +209,9 @@ async function load() {
   $('#feed').classList.toggle('active', mode === 'news')
   $('#events').classList.toggle('active', mode === 'events')
   const timeline = location.hash.match(/^#events\/([a-f0-9]{64})(?:[?]from=following)?$/)
+  const story = location.hash.match(/^#news\/([a-f0-9]{64})$/)
   document.body.classList.toggle('timeline', !!timeline)
+  document.body.classList.toggle('story-view', !!story)
   document.body.classList.toggle('event-list', mode === 'events' && !timeline)
   const managing = mode === 'subscriptions'
   $('#subscriptions').classList.toggle('active', managing)
@@ -205,6 +223,18 @@ async function load() {
   }
   if (timeline) {
     await showTimeline(timeline[1])
+    return
+  }
+  if (story) {
+    detail.replaceChildren(node('p', '正在读取资讯…'))
+    try {
+      const item = await api('news/' + story[1])
+      if (request !== currentRequest) return
+      markViewed(item.id)
+      showStory(item)
+    } catch (error) {
+      if (request === currentRequest) detail.replaceChildren(node('p', error.message))
+    }
     return
   }
   detail.replaceChildren()
@@ -248,6 +278,7 @@ async function load() {
           location.hash = 'events/' + item.id
           return
         } else {
+          markViewed(item.id)
           showStory(item, data.featured)
         }
         if (event.isTrusted && innerWidth <= 800) detail.scrollIntoView()
@@ -485,6 +516,55 @@ async function startCollection(source = null) {
 
 let lastAlert = null
 let notificationKey
+let checkingNotifications = false
+let viewedKey
+let viewed = new Set()
+
+function storedViews() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(viewedKey))
+    return Array.isArray(saved) ? saved : []
+  } catch {
+    return []
+  }
+}
+
+function viewedBadge(id) {
+  const badge = node('span', '已查看', 'viewed')
+  badge.dataset.story = id
+  badge.hidden = !viewed.has(id)
+  return badge
+}
+
+function markViewed(id) {
+  if (viewed.has(id)) return
+  viewed.add(id)
+  try {
+    localStorage.setItem(viewedKey, JSON.stringify([...new Set([...storedViews(), ...viewed])]))
+  } catch {
+    // Keep the mark in this tab when browser storage is unavailable.
+  }
+  syncViews()
+}
+
+function syncViews() {
+  for (const badge of document.querySelectorAll('.viewed')) {
+    badge.hidden = !viewed.has(badge.dataset.story)
+  }
+}
+
+window.addEventListener('storage', event => {
+  if (event.key !== viewedKey) return
+  viewed = new Set([...viewed, ...storedViews()])
+  syncViews()
+})
+
+function openStory(id) {
+  if (notificationCenter.open) notificationCenter.close()
+  const hash = '#news/' + id
+  if (location.hash === hash) load()
+  else location.hash = hash
+}
 
 function setupAccount(username) {
   const preferenceId = menus.account_id === 'legacy' ? username : ':' + menus.account_id
@@ -496,6 +576,8 @@ function setupAccount(username) {
     $(selector).hidden = !menus.is_admin
   }
   notificationKey = 'jingcai.notify.' + preferenceId
+  viewedKey = 'jingcai.viewed.' + preferenceId
+  viewed = new Set(storedViews())
   $('#notify').onclick = async () => {
     try {
       if (localStorage.getItem(notificationKey)) {
@@ -503,14 +585,14 @@ function setupAccount(username) {
       } else if (await Notification.requestPermission() === 'granted') {
         localStorage.setItem(notificationKey, 'on')
       }
-      checkAlerts([])
+      checkNotifications()
     } catch {
       $('#notify').textContent = '通知不可用'
     }
   }
 }
 
-function checkAlerts(alerts) {
+async function checkNotifications() {
   const button = $('#notify')
   try {
     if (!window.isSecureContext || !window.Notification) {
@@ -522,24 +604,87 @@ function checkAlerts(alerts) {
     button.disabled = Notification.permission === 'denied'
     button.textContent = button.disabled ? '请在浏览器中允许通知' :
       enabled ? '关闭重要资讯通知' : '开启重要资讯通知'
+    if (!enabled) lastAlert = null
+    if (!enabled || checkingNotifications) return
+  } catch {
+    button.textContent = '通知不可用'
+    return
+  }
+  checkingNotifications = true
+  try {
     const previous = lastAlert
-    lastAlert = Math.max(previous ?? 0, alerts.at(-1)?.seq ?? 0)
-    if (!enabled || previous === null) return
-    for (const alert of alerts) {
-      if (alert.seq <= previous) continue
-      const notification = new Notification('鲸财资讯 · ' + alert.count + ' 条重要资讯', {
-        body: alert.source + ' · ' + alert.title, tag: 'jingcai-' + alert.seq
+    const {items} = await api('notifications?after=' + (previous ?? 0))
+    if (Notification.permission !== 'granted' || !localStorage.getItem(notificationKey)) return
+    lastAlert = items.at(-1)?.id ?? previous ?? 0
+    if (previous === null) return
+    for (const {id, story, count} of items) {
+      const notification = new Notification('鲸财资讯 · ' + count + ' 条重要资讯', {
+        body: story.source + ' · ' + story.title, tag: 'jingcai-' + id
       })
       notification.onclick = () => {
         window.focus()
-        location.hash = 'news'
+        openStory(story.id)
         notification.close()
       }
     }
   } catch {
-    button.textContent = '通知不可用'
+    // The next poll retries if the server could not be reached.
+  } finally {
+    checkingNotifications = false
   }
 }
+
+const notificationItems = $('#notification-items')
+const notificationMessage = $('#notification-message')
+const moreNotifications = $('#more-notifications')
+let notificationCursor
+let notificationRequest = 0
+
+async function loadNotifications(before) {
+  const request = ++notificationRequest
+  moreNotifications.hidden = true
+  notificationMessage.textContent = '正在读取…'
+  try {
+    const {items, more} = await api('notifications' + (before ? '?before=' + before : ''))
+    if (request !== notificationRequest) return
+    notificationMessage.textContent = items.length || before ? '' : '暂无重要资讯通知'
+    for (const batch of items) {
+      const group = node('div', '')
+      group.append(node('h3', stamp(batch.created) + ' · ' + batch.stories.length + ' 条重要资讯'))
+      for (const item of batch.stories) {
+        const link = node('a', '')
+        link.href = '#news/' + item.id
+        const info = node('div', item.source, 'meta')
+        info.append(node('b', '重要度 ' + item.score + '/5'), viewedBadge(item.id))
+        link.append(node('strong', item.title), info)
+        link.onclick = event => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+          event.preventDefault()
+          openStory(item.id)
+        }
+        group.append(link)
+      }
+      notificationItems.append(group)
+    }
+    notificationCursor = items.at(-1)?.id
+    moreNotifications.textContent = '加载更多'
+    moreNotifications.hidden = !more
+  } catch (error) {
+    if (request !== notificationRequest) return
+    notificationMessage.textContent = error.message
+    moreNotifications.textContent = '重试'
+    moreNotifications.hidden = false
+  }
+}
+
+$('#notifications').onclick = () => {
+  notificationItems.replaceChildren()
+  notificationCursor = undefined
+  notificationCenter.showModal()
+  loadNotifications()
+}
+$('#close-notifications').onclick = () => notificationCenter.close()
+moreNotifications.onclick = () => loadNotifications(notificationCursor)
 
 $('#logout').onclick = async () => {
   try {
@@ -624,7 +769,7 @@ async function poll() {
       mode = currentMode()
       setupAccount(s.username)
     }
-    checkAlerts(s.alerts)
+    checkNotifications()
     if (statusKey === null) {
       renderSidebar()
     }
@@ -707,11 +852,7 @@ async function showTimeline(id) {
     panel.append(node('h3', '事件时间线 · ' + data.items.length + ' 条'))
     for (const item of data.items) {
       const entry = node('div', '', 'entry')
-      const link = node('a', item.title + ' ↗')
-      link.href = item.link
-      link.target = '_blank'
-      link.rel = 'noopener noreferrer'
-      entry.append(meta(item), link, tags(item), node('p', item.summary))
+      entry.append(meta(item), originalLink(item, item.title), tags(item), node('p', item.summary))
       panel.append(entry)
     }
   } catch (error) {
