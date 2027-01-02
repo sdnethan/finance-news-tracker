@@ -33,12 +33,17 @@ class Credentials(BaseModel):
 hash_slots = BoundedSemaphore(2)
 
 
-def derive(password, salt):
+def derive(password, salt, *, verify=None):
     if not hash_slots.acquire(blocking=False):
         raise HTTPException(429, "登录繁忙，请稍后重试")
     try:
-        return hashlib.scrypt(password.encode(), salt=salt, n=2**15, r=8, p=3,
-                              maxmem=64 * 1024**2, dklen=32)
+        digest = hashlib.scrypt(password.encode(), salt=salt, n=2**15, r=8, p=3,
+                                maxmem=64 * 1024**2, dklen=32)
+        if verify is not None and not secrets.compare_digest(digest, verify):
+            # A failed check keeps its slot during cooldown, bounding retries over time.
+            time.sleep(3)
+            raise HTTPException(401, "用户名或密码错误")
+        return digest
     finally:
         hash_slots.release()
 
@@ -89,9 +94,8 @@ def login_user(db, credentials, request: Request, response: Response):
     row = db.execute(sa.select(accounts).where(
         accounts.c.username == credentials.username
     )).first()
-    digest = derive(credentials.password, row.salt if row else bytes(16))
-    if not row or not secrets.compare_digest(digest, row.password_hash):
-        raise HTTPException(401, "用户名或密码错误")
+    derive(credentials.password, row.salt if row else bytes(16),
+           verify=row.password_hash if row else b"")
     now = time.monotonic()
     token = secrets.token_urlsafe(32)
     with session_lock:
