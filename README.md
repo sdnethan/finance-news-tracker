@@ -4,7 +4,7 @@
 
 ## 一键运行
 
-安装 Docker 和 Compose v2 或更新版本。在项目根目录执行 `cp .env.example .env`，按下表编辑本地 .env。使用已创建的空库，给专用账号该库的 SELECT、INSERT、UPDATE、CREATE、INDEX、REFERENCES 权限。应用首次启动自动建表，只连接指定库。请勿提交 .env 或把密码发到聊天中。
+安装 Docker 和 Compose v2 或更新版本。在项目根目录执行 `cp .env.example .env`，按下表编辑本地 .env。使用已创建的空库，给专用账号该库的 SELECT、INSERT、UPDATE、DELETE、CREATE、INDEX、REFERENCES 权限。应用首次启动自动建表，只连接指定库。请勿提交 .env 或把密码发到聊天中。
 
 |变量|填写说明|
 |---|---|
@@ -14,6 +14,8 @@
 |DB_PASSWORD|原始密码，无需 URL 编码。用单引号包裹以保留 $、# 等字符，内部单引号写成 `\'`|
 |DB_NAME|控制台已创建的数据库名，建议 utf8mb4|
 |DB_SSL|true 开启 TLS 并校验证书和主机名，false 关闭|
+|ADMIN_USERNAME|首次创建的管理员用户名，自定义 1～48 个英文字母、数字、点、下划线或短横线，区分大小写|
+|ADMIN_PASSWORD|自定义单行初始密码，10～256 个字符，建议用单引号包裹，转义方式同 DB_PASSWORD|
 |DB_SSL_CA|使用系统信任的 CA 时留空。私有 CA 下载到项目 certs/cloud.pem，确保容器用户可读，此处填 /certs/cloud.pem|
 
 在运行 Docker 的主机查询公网出口 IPv4（例如 `curl -4 https://api.ipify.org`）。进入云数据库控制台的实例 → 网络/安全 → 白名单或安全组，添加该 IP/32，允许访问 DB_PORT 并保存。使用公网连接时确认公网端点已启用。经 NAT 或 VPN 时填写实际出口地址，动态 IP 变化后需更新。走内网时确保主机能路由到数据库并放行实际内网来源。
@@ -22,15 +24,15 @@
 docker compose up -d
 ```
 
-首次部署或从无登录的旧版本升级时，等待应用连上数据库，再创建唯一管理员。升级时保留原数据库配置，先执行 `docker compose up -d --build`。
+打开 http://localhost:8000 ，用配置的管理员账号登录。应用首次连上数据库时自动创建管理员，密码通过 scrypt 加盐后存入 MySQL。首次登录成功后可以从 .env 移除两个 ADMIN 变量，再执行 `docker compose up -d --force-recreate`。
 
-```sh
-docker compose exec app python auth.py admin
-```
+### 升级与账号管理
 
-按提示输入两次密码（10～256 个字符）。密码通过 scrypt 加盐后存入 MySQL。登录后点击右上角用户名 → 创建普通账号。用户名区分大小写，允许 1～48 个英文字母、数字、点、下划线和短横线。重设密码用 `docker compose exec app python auth.py 用户名 --reset`，随后执行 `docker compose restart app` 注销全部会话。会话保存在单个应用进程中，登录 12 小时后或应用重启后需重新登录。远程使用请通过 HTTPS 或 SSH 端口转发访问。
+升级时保留原数据库配置，执行 `docker compose up -d --build`。已有管理员的数据库继续使用原账号和密码，包括旧版的 admin。修改初始配置不会改名、覆盖密码或提升普通用户权限。两个 ADMIN 变量都留空时仍可执行 `docker compose exec app python auth.py admin` 交互创建旧版管理员。
 
-所有账号登录后可阅读资讯、关注、查看事件和导出 CSV。关注按账号保存在当前浏览器，升级前的关注归 admin。仅 admin 可管理订阅、手动抓取和创建账号。
+管理员登录后点击右上角用户名 → 用户管理，可查看账号清单、新建普通用户或确认删除普通用户。删除会注销该账号的所有会话，管理员账号受保护。已有部署请给数据库账号补充 accounts 表的 DELETE 权限。用户名区分大小写，允许 1～48 个英文字母、数字、点、下划线和短横线。重设密码用 `docker compose exec app python auth.py 用户名 --reset`，随后执行 `docker compose restart app` 注销全部会话。会话保存在单个应用进程中，登录 12 小时后或应用重启后需重新登录。远程使用请通过 HTTPS 或 SSH 端口转发访问。
+
+所有账号登录后可阅读资讯、关注、查看事件和导出 CSV。关注按账号保存在当前浏览器，升级前的关注归 admin。仅管理员可管理订阅、手动抓取和管理用户。
 
 ### 重要资讯通知
 
@@ -38,11 +40,13 @@ docker compose exec app python auth.py admin
 
 保持网页打开。每轮抓取提交后，新入库的 4～5 分资讯合并为一条系统通知，显示数量和其中评分最高的标题。打开页面时跳过历史批次。后台标签页休眠可能延迟通知，恢复时最多读取最近 20 批。关闭页面后停止通知。
 
-打开 http://localhost:8000 。仅绑定本机，Compose 只有 app。启动即抓取，之后默认每 15 分钟一次。admin 点击“立即抓取”手动执行，同一时间只跑一轮。失败的源每轮最多请求三次。用 `docker compose logs -f app` 查看失败来源和状态码。数据库异常时页面显示原因，后台每 30 秒重试，连接池在借出前检测断线。修改 .env 后执行 `docker compose up -d --force-recreate`，代码更新后执行 `docker compose up -d --build`。停止用 `docker compose down`。
+### 运行与维护
+
+仅绑定本机，Compose 只有 app。启动即抓取，之后默认每 15 分钟一次。管理员点击“立即抓取”手动执行，同一时间只跑一轮。失败的源每轮最多请求三次。用 `docker compose logs -f app` 查看失败来源和状态码。数据库异常时页面显示原因，后台每 30 秒重试，连接池在借出前检测断线。修改 .env 后执行 `docker compose up -d --force-recreate`，代码更新后执行 `docker compose up -d --build`。停止用 `docker compose down`。
 
 ## 订阅管理
 
-admin 登录后打开顶部“订阅管理”查看配置中的全部订阅源。“已抓取资讯数”统计每个来源去重后实际保存在数据库中的资讯。最近一次抓取的状态和完成时间保存在 MySQL 的 feed_status 表中，时间按浏览器所在时区显示。成功表示获取了有效条目，即使全部重复、没有新增，也算成功。
+管理员登录后打开顶部“订阅管理”查看配置中的全部订阅源。“已抓取资讯数”统计每个来源去重后实际保存在数据库中的资讯。最近一次抓取的状态和完成时间保存在 MySQL 的 feed_status 表中，时间按浏览器所在时区显示。成功表示获取了有效条目，即使全部重复、没有新增，也算成功。
 
 选择“一键抓取全部”立即更新全部订阅，或点击某一行的“抓取”单独更新该源。抓取期间按钮暂时禁用。单源抓取也会采集行情，定时全量抓取仍按原计划执行。
 

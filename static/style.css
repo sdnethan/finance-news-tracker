@@ -8,7 +8,7 @@ button:disabled {opacity:.45;cursor:default}
 header,nav,form,footer,.meta,.tags,h1 {display:flex;align-items:center;gap:10px}
 header {position:sticky;top:0;z-index:10;padding:0 3%;height:var(--header-height);background:#11263e;color:white;gap:3vw}
 h1 {font-size:20px;letter-spacing:1px}
-.logo {display:grid;place-items:center;background:#49e3c2;color:#0c3240;border-radius:9px;font: bold 32px/36px sans-serif;width:36px}
+.logo {display:block;width:42px;height:auto}
 nav button {border:0;border-radius:0;background:none;color:#bfd0e1;height:70px}
 nav .active,nav button:hover {border-bottom:3px solid #48dfc1;color:white}
 #refresh {margin-left:auto;background:#22415b;border-color:#456178;color:white}
@@ -64,7 +64,7 @@ footer {justify-content:center;padding:15px}
 @media(max-width:800px){
   header {gap:4px;padding:0 8px}
   h1 {font-size:16px}
-  .logo {display:none}
+  .logo {width:30px}
   nav button,#refresh {padding:6px}
   .layout {display:block}
   aside {min-height:0;padding:8px}
@@ -159,12 +159,22 @@ html {scroll-padding-top:calc(var(--header-height) + 16px)}
   #subscription-form {padding:10px 12px}
   #subscription-form label {width:100%}
 }
-.login {min-height:100vh;display:grid;place-items:center;background:#11263e}
-#login,dialog {background:white;width:min(92vw,380px);border:none;padding:32px;border-radius:16px;color:#162940}
+dialog {background:white;width:min(94vw,680px);border:none;padding:32px;border-radius:16px;color:#162940}
 dialog::backdrop {background:#11263e88}
-#login,#create-user {display:grid;gap:18px}
-#login label,#create-user label {display:grid;gap:6px}
-#login output {color:#a03424}
+.user-heading {display:flex;align-items:center;justify-content:space-between}
+#create-user {margin:20px 0;align-items:end}
+#create-user label {flex:1;min-width:min(190px,100%)}
+#user-message {color:#36516b}
+#user-list {list-style:none;margin:12px 0 0;padding:0;max-height:42vh;overflow:auto}
+#user-list li {display:grid;grid-template-columns:minmax(0,1fr) 80px 60px;align-items:center;gap:8px;padding:12px 0;border-top:1px solid var(--line)}
+#user-list strong {overflow-wrap:anywhere}
+#user-list span {color:#60738a}
+.delete-user {color:#a03424;padding:4px}
+@media(max-width:560px) {
+  #user-management {padding:18px}
+  #create-user {display:grid;grid-template-columns:minmax(0,1fr)}
+}
+#create-user label {display:grid;gap:6px}
 output:empty {display:none}
 #account {margin-left:auto;position:relative}
 #refresh:not([hidden]) + #account {margin-left:0}

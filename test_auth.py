@@ -20,7 +20,10 @@ class PermissionTest(unittest.TestCase):
         with engine.begin() as db:
             db.connection.driver_connection.create_collation("utf8mb4_bin",
                                                               lambda a, b: (a > b) - (a < b))
+            db.exec_driver_sql("PRAGMA foreign_keys = ON")
             auth.accounts.create(db)
+            auth.account_ids.create(db)
+            auth.administrator.create(db)
             for name in ("admin", "reader"):
                 auth.save_account(db, auth.Credentials(username=name, password=self.password))
 
@@ -44,7 +47,8 @@ class PermissionTest(unittest.TestCase):
         for status in (401, 403):
             for method, path in (("GET", "subscriptions"), ("POST", "subscriptions"),
                                  ("DELETE", "subscriptions?source=example"), ("POST", "refresh"),
-                                 ("POST", "refresh?source=example"), ("POST", "users")):
+                                 ("POST", "refresh?source=example"), ("POST", "users"),
+                                 ("GET", "users"), ("DELETE", "users?username=reader")):
                 with self.subTest(method=method, path=path, status=status):
                     self.assertEqual(self.client.request(method, "/api/" + path).status_code, status)
             if status == 401:
@@ -129,3 +133,61 @@ class PermissionTest(unittest.TestCase):
                 body = {"username": f"missing{i}", "password": self.password}
                 response = self.client.post("/api/login", json=body)
                 self.assertEqual(response.status_code, 401 if i < 30 else 429)
+
+    def test_custom_admin_survives_config_changes(self):
+        with self.engine.begin() as db:
+            db.execute(auth.accounts.delete().where(auth.accounts.c.username == "admin"))
+            with patch.dict("os.environ", ADMIN_USERNAME="owner", ADMIN_PASSWORD=self.password):
+                auth.initialize_admin(db)
+            with patch.dict("os.environ", ADMIN_USERNAME="reader", ADMIN_PASSWORD=secrets.token_hex()):
+                auth.initialize_admin(db)
+            auth.save_account(db, auth.Credentials(username="admin", password=self.password))
+        self.login("owner")
+        self.assertEqual(self.client.delete("/api/users?username=owner&account_id=legacy").status_code, 403)
+        self.assertTrue(self.client.get("/api/status").json()["is_admin"])
+        body = {"username": "guest", "password": self.password}
+        self.assertEqual(self.client.post("/api/users", json=body).status_code, 201)
+        for name in ("reader", "admin"):
+            self.login(name)
+            self.assertFalse(self.client.get("/api/status").json()["is_admin"])
+            self.assertEqual(self.client.post("/api/refresh").status_code, 403)
+
+    def test_upgrade_preserves_old_admin(self):
+        with self.engine.begin() as db, patch.dict("os.environ", ADMIN_USERNAME="reader",
+                                                   ADMIN_PASSWORD=secrets.token_hex()):
+            auth.initialize_admin(db)
+            self.assertEqual(db.scalar(sa.select(auth.administrator.c.username)), "admin")
+        self.login("admin")
+        self.assertTrue(self.client.get("/api/status").json()["is_admin"])
+
+    def test_invalid_initial_configuration(self):
+        with self.engine.begin() as db:
+            db.execute(auth.accounts.delete().where(auth.accounts.c.username == "admin"))
+            for username, password in [("owner", ""), ("", self.password), ("reader", self.password),
+                                       ("owner", self.password + "\n"), ("owner", "\r" + self.password)]:
+                with patch.dict("os.environ", ADMIN_USERNAME=username, ADMIN_PASSWORD=password):
+                    with self.assertRaises(auth.AdminConfigError):
+                        auth.initialize_admin(db)
+            self.assertIsNone(db.scalar(sa.select(auth.administrator.c.username)))
+
+    def test_delete_reader_revokes_all_sessions_and_protects_admin(self):
+        self.login("admin")
+        users = self.client.get("/api/users").json()["items"]
+        self.assertEqual([(u["username"], u["is_admin"]) for u in users],
+                         [("admin", True), ("reader", False)])
+        self.assertEqual(self.client.delete("/api/users?username=admin&account_id=legacy").status_code, 403)
+        readers = [TestClient(main.app) for _ in range(2)]
+        body = {"username": "reader", "password": self.password}
+        for reader in readers:
+            self.addCleanup(reader.close)
+            self.assertEqual(reader.post("/api/login", json=body).status_code, 200)
+        path = "/api/users?username=reader&account_id=" + users[1]["account_id"]
+        self.assertEqual(self.client.delete(path).status_code, 200)
+        self.assertEqual(self.client.delete(path).status_code, 404)
+        self.assertEqual(readers[0].post("/api/login", json=body).status_code, 401)
+        self.assertEqual(self.client.post("/api/users", json=body).status_code, 201)
+        for reader in readers:
+            self.assertEqual(reader.get("/api/status").status_code, 401)
+        self.assertEqual(self.client.delete(path).status_code, 409)
+        self.login("reader")
+        self.assertNotEqual(self.client.get("/api/status").json()["account_id"], users[1]["account_id"])
