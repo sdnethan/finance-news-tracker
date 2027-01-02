@@ -1,6 +1,7 @@
 """Accounts live in MySQL. The single app process owns short-lived login sessions."""
 import argparse
 import hashlib
+import os
 import secrets
 import time
 from collections import OrderedDict
@@ -19,6 +20,14 @@ accounts = sa.Table(
     sa.Column("username", sa.String(48, collation="utf8mb4_bin"), primary_key=True),
     sa.Column("salt", sa.BINARY(16), nullable=False),
     sa.Column("password_hash", sa.BINARY(32), nullable=False),
+    mysql_charset="utf8mb4",
+)
+# A singleton records the initial choice independently of later environment edits.
+administrator = sa.Table(
+    "administrator", metadata,
+    sa.Column("id", sa.Integer, primary_key=True, autoincrement=False),
+    sa.Column("username", sa.String(48, collation="utf8mb4_bin"),
+              sa.ForeignKey(accounts.c.username), nullable=False),
     mysql_charset="utf8mb4",
 )
 COOKIE = "jingcai_session"
@@ -61,10 +70,41 @@ def save_account(db, credentials, replace=False):
         raise HTTPException(409, "用户名已存在") from None
 
 
+class AdminConfigError(Exception):
+    pass
+
+
+def initialize_admin(db):
+    if db.scalar(sa.select(administrator.c.username).where(administrator.c.id == 1)):
+        return
+    # Upgrades retain the original administrator, even when the template changes.
+    username = db.scalar(sa.select(accounts.c.username).where(accounts.c.username == "admin"))
+    if username is None:
+        username = os.getenv("ADMIN_USERNAME", "")
+        password = os.getenv("ADMIN_PASSWORD", "")
+        if not username and not password:
+            return  # Still support interactive setup via auth.py admin.
+        try:
+            credentials = Credentials(username=username, password=password)
+        except ValidationError:
+            raise AdminConfigError(
+                "请检查 ADMIN_USERNAME（1～48 位英文、数字、点、下划线或短横线）"
+                "和 ADMIN_PASSWORD（10～256 个字符）"
+            ) from None
+        try:
+            save_account(db, credentials)
+        except HTTPException as error:
+            if error.status_code != 409:
+                raise
+            raise AdminConfigError("ADMIN_USERNAME 已被占用，请配置新用户名") from None
+    db.execute(administrator.insert().values(id=1, username=username))
+
+
 @dataclass(frozen=True)
 class Session:
     username: str
     expires: float
+    is_admin: bool
 
 
 sessions = {}
@@ -78,12 +118,12 @@ def signed_in(request: Request):
         if not session or session.expires <= time.monotonic():
             sessions.pop(token, None)
             raise HTTPException(401, "请登录")
-    return session.username
+    return session
 
 
-def admin(username: str = Depends(signed_in)):
-    if username != "admin":
-        raise HTTPException(403, "仅 admin 可执行此操作")
+def admin(session: Session = Depends(signed_in)):
+    if not session.is_admin:
+        raise HTTPException(403, "仅管理员可执行此操作")
 
 
 # Keep a bounded one-minute attempt window per client and username in this single-process app.
@@ -123,12 +163,13 @@ def login_user(db, credentials, request: Request, response: Response):
                     if len(attempts) > 4096:
                         attempts.popitem(last=False)
     now = time.monotonic()
+    owner = db.scalar(sa.select(administrator.c.username).where(administrator.c.id == 1))
     token = secrets.token_urlsafe(32)
     with session_lock:
         for key in [key for key, session in sessions.items() if session.expires <= now]:
             del sessions[key]
         sessions.pop(request.cookies.get(COOKIE), None)
-        sessions[token] = Session(row.username, now + LIFETIME)
+        sessions[token] = Session(row.username, now + LIFETIME, row.username == (owner or "admin"))
     response.set_cookie(COOKIE, token, max_age=LIFETIME, httponly=True, samesite="strict",
                         secure=request.url.scheme == "https")
     return {"username": row.username}

@@ -14,7 +14,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from auth import Credentials, admin, login_user, logout_user, save_account, signed_in
+from auth import (AdminConfigError, Credentials, Session, admin, initialize_admin,
+                  login_user, logout_user, save_account, signed_in)
 from events import event_anchors, events_for, followed_events, timeline
 from collector import collect, log, update_history, utcnow
 from navigation import ASSET_MENU, CATEGORY_MENU, asset_values, event_assets
@@ -49,6 +50,8 @@ def refresh(source):
     metadata.create_all(engine)
     state["error"] = ""
     if not history_ready:
+        with engine.begin() as db:
+            initialize_admin(db)
         update_history(engine)
         history_ready = True
     added, failed = collect(engine, source, important_news)
@@ -64,7 +67,7 @@ async def worker():
         try:
             await asyncio.to_thread(refresh, state["source"])
         except Exception as error:
-            state["error"] = explain(error)
+            state["error"] = str(error) if isinstance(error, AdminConfigError) else explain(error)
             log.error(state["error"])
         finally:
             state["busy"] = False
@@ -116,9 +119,10 @@ def home(request: Request):
 
 
 @readers.get("/api/status")
-def status(username: str = Depends(signed_in)):
+def status(session: Session = Depends(signed_in)):
     children = {parent: list(items) for parent, items in SUBCATEGORIES.items()}
-    return dict(**state, alerts=alerts, username=username, categories=[*config["categories"], "其他"],
+    return dict(**state, alerts=alerts, username=session.username, is_admin=session.is_admin,
+                categories=[*config["categories"], "其他"],
                 assets=list(config["instruments"]), commodities=list(COMMODITIES),
                 subcategories=children, asset_menu=ASSET_MENU, category_menu=CATEGORY_MENU)
 

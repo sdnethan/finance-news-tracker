@@ -66,7 +66,7 @@ function showStory(item, featured) {
 }
 
 function currentMode() {
-  if (location.hash === '#subscriptions' && menus?.username === 'admin') return 'subscriptions'
+  if (location.hash === '#subscriptions' && menus?.is_admin) return 'subscriptions'
   if (location.hash.startsWith('#events')) return 'events'
   return location.hash === '#following' ? 'following' : 'news'
 }
@@ -487,12 +487,12 @@ let lastAlert = null
 let notificationKey
 
 function setupAccount(username) {
-  if (username !== 'admin') storageKey += '.' + username
+  if (!menus.is_admin) storageKey += '.' + username
   watched = readFollowing()
   $('#username').textContent = username
   $('#account').hidden = false
   for (const selector of ['#subscriptions', '#refresh', '#add-user']) {
-    $(selector).hidden = username !== 'admin'
+    $(selector).hidden = !menus.is_admin
   }
   notificationKey = 'jingcai.notify.' + username
   $('#notify').onclick = async () => {

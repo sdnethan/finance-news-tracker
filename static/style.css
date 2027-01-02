@@ -159,12 +159,10 @@ html {scroll-padding-top:calc(var(--header-height) + 16px)}
   #subscription-form {padding:10px 12px}
   #subscription-form label {width:100%}
 }
-.login {min-height:100vh;display:grid;place-items:center;background:#11263e}
-#login,dialog {background:white;width:min(92vw,380px);border:none;padding:32px;border-radius:16px;color:#162940}
+dialog {background:white;width:min(92vw,380px);border:none;padding:32px;border-radius:16px;color:#162940}
 dialog::backdrop {background:#11263e88}
-#login,#create-user {display:grid;gap:18px}
-#login label,#create-user label {display:grid;gap:6px}
-#login output {color:#a03424}
+#create-user {display:grid;gap:18px}
+#create-user label {display:grid;gap:6px}
 output:empty {display:none}
 #account {margin-left:auto;position:relative}
 #refresh:not([hidden]) + #account {margin-left:0}

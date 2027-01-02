@@ -21,6 +21,7 @@ class PermissionTest(unittest.TestCase):
             db.connection.driver_connection.create_collation("utf8mb4_bin",
                                                               lambda a, b: (a > b) - (a < b))
             auth.accounts.create(db)
+            auth.administrator.create(db)
             for name in ("admin", "reader"):
                 auth.save_account(db, auth.Credentials(username=name, password=self.password))
 
@@ -129,3 +130,37 @@ class PermissionTest(unittest.TestCase):
                 body = {"username": f"missing{i}", "password": self.password}
                 response = self.client.post("/api/login", json=body)
                 self.assertEqual(response.status_code, 401 if i < 30 else 429)
+
+    def test_custom_admin_survives_config_changes(self):
+        with self.engine.begin() as db:
+            db.execute(auth.accounts.delete().where(auth.accounts.c.username == "admin"))
+            with patch.dict("os.environ", ADMIN_USERNAME="owner", ADMIN_PASSWORD=self.password):
+                auth.initialize_admin(db)
+            with patch.dict("os.environ", ADMIN_USERNAME="reader", ADMIN_PASSWORD=secrets.token_hex()):
+                auth.initialize_admin(db)
+            auth.save_account(db, auth.Credentials(username="admin", password=self.password))
+        self.login("owner")
+        self.assertTrue(self.client.get("/api/status").json()["is_admin"])
+        body = {"username": "guest", "password": self.password}
+        self.assertEqual(self.client.post("/api/users", json=body).status_code, 201)
+        for name in ("reader", "admin"):
+            self.login(name)
+            self.assertFalse(self.client.get("/api/status").json()["is_admin"])
+            self.assertEqual(self.client.post("/api/refresh").status_code, 403)
+
+    def test_upgrade_preserves_old_admin(self):
+        with self.engine.begin() as db, patch.dict("os.environ", ADMIN_USERNAME="reader",
+                                                   ADMIN_PASSWORD=secrets.token_hex()):
+            auth.initialize_admin(db)
+            self.assertEqual(db.scalar(sa.select(auth.administrator.c.username)), "admin")
+        self.login("admin")
+        self.assertTrue(self.client.get("/api/status").json()["is_admin"])
+
+    def test_invalid_initial_configuration(self):
+        with self.engine.begin() as db:
+            db.execute(auth.accounts.delete().where(auth.accounts.c.username == "admin"))
+            for username, password in [("owner", ""), ("", self.password), ("reader", self.password)]:
+                with patch.dict("os.environ", ADMIN_USERNAME=username, ADMIN_PASSWORD=password):
+                    with self.assertRaises(auth.AdminConfigError):
+                        auth.initialize_admin(db)
+            self.assertIsNone(db.scalar(sa.select(auth.administrator.c.username)))
