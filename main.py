@@ -14,7 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from auth import (AdminConfigError, Credentials, Session, admin, initialize_admin,
+from auth import (AdminConfigError, Credentials, Session, accounts, admin, delete_reader, initialize_admin,
                   login_user, logout_user, save_account, signed_in)
 from events import event_anchors, events_for, followed_events, timeline
 from collector import collect, log, update_history, utcnow
@@ -159,6 +159,19 @@ def login(db: DB, credentials: Credentials, request: Request, response: Response
 @app.post("/api/logout")
 def logout(request: Request, response: Response):
     return logout_user(request, response)
+
+
+@managers.get("/api/users")
+def list_users(db: DB, manager: Session = Depends(admin)):
+    names = db.scalars(sa.select(accounts.c.username).order_by(accounts.c.username))
+    return {"items": [dict(username=name, is_admin=name == manager.username) for name in names]}
+
+
+@managers.delete("/api/users")
+def remove_user(db: DB, username: Annotated[str, Query(pattern=r"^[a-zA-Z0-9_.-]{1,48}$")],
+                manager: Session = Depends(admin)):
+    delete_reader(db, username, manager)
+    return {"username": username}
 
 
 @managers.post("/api/users", status_code=201)

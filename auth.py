@@ -121,9 +121,23 @@ def signed_in(request: Request):
     return session
 
 
-def admin(session: Session = Depends(signed_in)):
+def admin(session: Session = Depends(signed_in)) -> Session:
     if not session.is_admin:
         raise HTTPException(403, "仅管理员可执行此操作")
+    return session
+
+
+def delete_reader(db, username, manager):
+    if username == manager.username:
+        raise HTTPException(403, "不能删除管理员账号")
+    with db.begin():
+        deleted = db.execute(accounts.delete().where(accounts.c.username == username))
+        if not deleted.rowcount:
+            raise HTTPException(404, "用户不存在")
+        # Revoke before releasing the row lock so a recreated user keeps its own sessions.
+        with session_lock:
+            for token in [key for key, session in sessions.items() if session.username == username]:
+                del sessions[token]
 
 
 # Keep a bounded one-minute attempt window per client and username in this single-process app.
@@ -163,6 +177,12 @@ def login_user(db, credentials, request: Request, response: Response):
                     if len(attempts) > 4096:
                         attempts.popitem(last=False)
     now = time.monotonic()
+    # A locking read sees any deletion or recreation committed during verification.
+    current = db.scalar(sa.select(accounts.c.password_hash).where(
+        accounts.c.username == row.username
+    ).with_for_update())
+    if current != row.password_hash:
+        raise HTTPException(401, "账号已变更，请重新登录")
     owner = db.scalar(sa.select(administrator.c.username).where(administrator.c.id == 1))
     token = secrets.token_urlsafe(32)
     with session_lock:
