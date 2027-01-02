@@ -45,14 +45,21 @@ function tags(item) {
   return line
 }
 
-function showStory(item, featured) {
-  const link = node('a', '阅读原文 ↗')
+function originalLink(item, label) {
+  const link = node('a', label + ' ↗')
   link.href = item.link
   link.target = '_blank'
   link.rel = 'noopener noreferrer'
   link.addEventListener('click', () => markViewed(item.id))
+  link.addEventListener('auxclick', event => {
+    if (event.button === 1) markViewed(item.id)
+  })
+  return link
+}
+
+function showStory(item, featured) {
   detail.replaceChildren(meta(item), node('h2', item.title), tags(item),
-                         node('p', item.summary || '此来源未提供摘要'), link)
+                         node('p', item.summary || '此来源未提供摘要'), originalLink(item, '阅读原文'))
   detail.scrollTop = 0
   if (!featured) {
     const back = node('a', '← 返回资讯列表', 'story-back')
@@ -845,12 +852,7 @@ async function showTimeline(id) {
     panel.append(node('h3', '事件时间线 · ' + data.items.length + ' 条'))
     for (const item of data.items) {
       const entry = node('div', '', 'entry')
-      const link = node('a', item.title + ' ↗')
-      link.href = item.link
-      link.target = '_blank'
-      link.rel = 'noopener noreferrer'
-      link.addEventListener('click', () => markViewed(item.id))
-      entry.append(meta(item), link, tags(item), node('p', item.summary))
+      entry.append(meta(item), originalLink(item, item.title), tags(item), node('p', item.summary))
       panel.append(entry)
     }
   } catch (error) {
