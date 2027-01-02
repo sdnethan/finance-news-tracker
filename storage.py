@@ -20,6 +20,14 @@ news = sa.Table(
     mysql_charset="utf8mb4",
 )
 
+notification_batches = sa.Table(
+    "notification_batches", metadata,
+    sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
+    sa.Column("created", sa.DateTime, nullable=False),
+    sa.Column("stories", sa.JSON, nullable=False),
+    mysql_charset="utf8mb4",
+)
+
 
 def connect():
     options = dict(connect_timeout=5, read_timeout=15, write_timeout=15)

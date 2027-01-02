@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime
 from unittest.mock import patch
 import secrets
 import unittest
@@ -8,6 +9,7 @@ from fastapi.testclient import TestClient
 
 import auth
 import main
+from storage import news, notification_batches
 
 
 class PermissionTest(unittest.TestCase):
@@ -68,6 +70,32 @@ class PermissionTest(unittest.TestCase):
         self.assertEqual(self.client.post("/api/users", json=body).status_code, 409)
         self.login("newreader")
         self.assertEqual(self.client.post("/api/refresh").status_code, 403)
+
+    def test_notifications_keep_story_targets_and_paginate(self):
+        timestamp = datetime(2027, 1, 1, 12)
+        story = dict(id="a" * 64, title="重要消息", source="test", score=5)
+        with self.engine.begin() as db:
+            news.create(db)
+            notification_batches.create(db)
+            db.execute(news.insert().values(**story, published=timestamp))
+            db.execute(notification_batches.insert(), [
+                {"created": timestamp, "stories": [story]} for _ in range(12)
+            ])
+        self.assertEqual(self.client.get("/api/notifications").status_code, 401)
+        path = "/api/news/" + story["id"]
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.login("reader")
+        latest = self.client.get("/api/notifications?after=11").json()
+        self.assertEqual(latest, {"items": [dict(id=12, story=story, count=1)]})
+        history = self.client.get("/api/notifications").json()
+        self.assertTrue(history["more"])
+        self.assertEqual(history["items"][0]["stories"], [story])
+        cursor = history["items"][-1]["id"]
+        older = self.client.get(f"/api/notifications?before={cursor}").json()
+        self.assertEqual([row["id"] for row in older["items"]], [2, 1])
+        self.assertFalse(older["more"])
+        self.assertEqual(self.client.get(path).json()["title"], story["title"])
+        self.assertEqual(self.client.get("/api/news/" + "b" * 64).status_code, 404)
 
     def test_bad_password_and_expiry(self):
         body = {"username": "admin", "password": secrets.token_urlsafe(18)}

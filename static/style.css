@@ -87,9 +87,16 @@ article h3 {margin:24px 0 10px}
 .entry:before {content:"";position:absolute;top:6px;left:-6px;border-radius:50%;width:10px;height:10px;background:var(--accent)}
 .entry a {font-weight:600;padding:0;border:0;margin:6px 0}
 .entry p {margin:8px 0}
-.event-list article,.timeline aside,.timeline form,.timeline section {display:none}
-.event-list .columns,.timeline .columns,.timeline .layout {display:block;max-width:920px;margin:auto}
-.timeline article {position:static;max-height:none}
+.event-list article,:is(.timeline,.story-view) :is(aside,form,section) {display:none}
+.event-list .columns,:is(.timeline,.story-view) :is(.columns,.layout) {display:block;max-width:920px;margin:auto}
+:is(.timeline,.story-view) article {position:static;max-height:none}
+.story-view #detail .story-back {margin-bottom:14px}
+.viewed {color:#52667d;background:#edf1f5;border-radius:5px;padding:1px 6px}
+.meta .viewed[hidden] {display:none}
+#notification-center {box-sizing:border-box;max-height:85vh;padding:clamp(14px,4vw,28px)}
+#notification-items h3 {font-size:14px;color:#52667d;margin:16px 0 7px}
+#notification-items a {display:block;padding:10px 12px;margin-bottom:6px;overflow-wrap:anywhere}
+#notification-message:empty {display:none}
 .event-list .row strong {color:var(--accent)}
 .priority {color:#99600b;background:#fff5dd;font-weight:600;border:0;padding:5px 10px;border-radius:6px;margin-bottom:12px;width:fit-content}
 .watch-option,.event-row,.chip,#watchlist:not([hidden]) {display:flex;align-items:center}

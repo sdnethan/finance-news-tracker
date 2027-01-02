@@ -11,7 +11,7 @@
 <body>
 <header>
   <h1><img class="logo" src="/static/whale-icon.png?v=amber-hd" alt=""> 鲸财资讯</h1>
-  <nav><button id="following">我关注的</button><button id="feed" class="active">资讯列表</button><button id="events">事件追溯</button><button id="subscriptions" hidden>订阅管理</button></nav>
+  <nav><button id="following">我关注的</button><button id="feed" class="active">资讯列表</button><button id="events">事件追溯</button><button id="notifications" aria-haspopup="dialog">通知</button><button id="subscriptions" hidden>订阅管理</button></nav>
   <button id="refresh" hidden>↻　立即抓取</button>
   <details id="account" hidden>
     <summary id="username"></summary>
@@ -79,6 +79,15 @@
     </div>
   </main>
 </div>
+<dialog id="notification-center" aria-labelledby="notification-heading">
+  <div class="user-heading">
+    <h2 id="notification-heading">重要资讯通知</h2>
+    <button id="close-notifications">关闭</button>
+  </div>
+  <div id="notification-items"></div>
+  <p id="notification-message" role="status"></p>
+  <button id="more-notifications" hidden>加载更多</button>
+</dialog>
 <dialog id="user-management" aria-labelledby="user-heading">
   <div class="user-heading">
     <h2 id="user-heading">用户管理</h2>

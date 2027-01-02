@@ -21,26 +21,13 @@ from collector import collect, log, update_history, utcnow
 from navigation import ASSET_MENU, CATEGORY_MENU, asset_values, event_assets
 from rules import COMMODITIES, SUBCATEGORIES, config, specific_assets
 from subscriptions import active_feeds, change_feed
-from storage import connect, explain, feed_overrides, feed_status, metadata, news, prices, snapshots
+from storage import connect, explain, feed_overrides, feed_status, metadata, news, notification_batches, prices, snapshots
 from quotes import LABELS, price_key
 
 engine = None
 history_ready = False
 wake = asyncio.Event()
 state = dict(error="", busy=False, source=None, last=None, added=0, failed=[])
-
-
-alerts = []
-
-
-def important_news(rows):
-    global alerts
-    important = [row for row in rows if row["score"] >= 4]
-    if important:
-        top = max(important, key=lambda row: (row["score"], row["published"]))
-        alert = dict(seq=alerts[-1]["seq"] + 1 if alerts else 1,
-                     title=top["title"], source=top["source"], count=len(important))
-        alerts = [*alerts[-19:], alert]
 
 
 def refresh(source):
@@ -54,7 +41,7 @@ def refresh(source):
             initialize_admin(db)
         update_history(engine)
         history_ready = True
-    added, failed = collect(engine, source, important_news)
+    added, failed = collect(engine, source)
     state.update(added=added, failed=failed, last=utcnow())
 
 
@@ -121,7 +108,7 @@ def home(request: Request):
 @readers.get("/api/status")
 def status(session: Session = Depends(signed_in)):
     children = {parent: list(items) for parent, items in SUBCATEGORIES.items()}
-    return dict(**state, alerts=alerts, username=session.username, is_admin=session.is_admin, account_id=session.account_id,
+    return dict(**state, username=session.username, is_admin=session.is_admin, account_id=session.account_id,
                 categories=[*config["categories"], "其他"],
                 assets=list(config["instruments"]), commodities=list(COMMODITIES),
                 subcategories=children, asset_menu=ASSET_MENU, category_menu=CATEGORY_MENU)
@@ -265,6 +252,28 @@ def stories(db: DB, condition: Filter, page: int = Query(1, ge=1)):
     rows = db.execute(query.offset((page - 1) * 40).limit(41)).mappings().all()
     return dict(items=[dict(row) for row in rows[:40]], more=len(rows) > 40,
                 featured=dict(featured) if featured else None)
+
+
+@readers.get("/api/notifications")
+def notifications(db: DB, before: int | None = Query(None, ge=1), after: int | None = Query(None, ge=0)):
+    batches = notification_batches
+    query = sa.select(batches).order_by(batches.c.id.desc())
+    if after is not None:
+        rows = db.execute(query.where(batches.c.id > after).limit(20)).mappings()
+        return {"items": [dict(id=row.id, story=row.stories[0], count=len(row.stories))
+                          for row in reversed(list(rows))]}
+    if before is not None:
+        query = query.where(batches.c.id < before)
+    rows = db.execute(query.limit(11)).mappings().all()
+    return {"items": [dict(row) for row in rows[:10]], "more": len(rows) > 10}
+
+
+@readers.get("/api/news/{story_id}")
+def story(db: DB, story_id: str):
+    item = db.execute(sa.select(news).where(news.c.id == story_id)).mappings().first()
+    if item is None:
+        raise HTTPException(404, "资讯不存在")
+    return dict(item)
 
 
 @readers.get("/api/news/{story_id}/prices")

@@ -3,6 +3,7 @@ from contextlib import nullcontext
 from unittest.mock import Mock, patch
 
 from collector import collect
+from storage import notification_batches
 
 
 class CollectorTest(unittest.TestCase):
@@ -21,8 +22,6 @@ class CollectorTest(unittest.TestCase):
         self.assertEqual(save_quotes.call_args.args[1], {"BTC": 100})
 
     def test_only_new_important_stories_trigger_an_alert(self):
-        import main
-
         db = Mock()
         db.scalars.return_value = ["old"]
         engine = Mock()
@@ -33,8 +32,13 @@ class CollectorTest(unittest.TestCase):
         with (patch("collector.active_feeds", return_value={"test": "url"}),
               patch("collector.fetch_subscription", return_value=(rows, 1)),
               patch("collector.get_quotes", return_value={}),
-              patch("collector.save_quotes"), patch.object(main, "alerts", [])):
-            collect(engine, on_commit=main.important_news)
+              patch("collector.save_quotes")):
+            collect(engine)
             db.scalars.return_value = list(rows)
-            collect(engine, on_commit=main.important_news)
-            self.assertEqual(main.alerts, [dict(seq=1, title="critical", source="test", count=2)])
+            collect(engine)
+        batches = [call.args[0].compile().params["stories"] for call in db.execute.call_args_list
+                   if call.args[0].table.name == notification_batches.name]
+        self.assertEqual(batches, [[
+            dict(id="critical", title="critical", source="test", score=5),
+            dict(id="major", title="major", source="test", score=4),
+        ]])
