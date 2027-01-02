@@ -647,7 +647,7 @@ async function loadNotifications(before) {
   try {
     const {items, more} = await api('notifications' + (before ? '?before=' + before : ''))
     if (request !== notificationRequest) return
-    notificationMessage.textContent = items.length || before ? '' : '暂无重要资讯通知'
+    notificationMessage.textContent = items.length || before ? '' : '暂无最新通知'
     for (const batch of items) {
       const group = node('div', '')
       group.append(node('h3', stamp(batch.created) + ' · ' + batch.stories.length + ' 条重要资讯'))
@@ -850,7 +850,7 @@ async function showTimeline(id) {
     syncStars()
     if (data.label) drawChart(panel, data)
     panel.append(node('h3', '事件时间线 · ' + data.items.length + ' 条'))
-    for (const item of data.items) {
+    for (const item of [...data.items].reverse()) {
       const entry = node('div', '', 'entry')
       entry.append(meta(item), originalLink(item, item.title), tags(item), node('p', item.summary))
       panel.append(entry)
