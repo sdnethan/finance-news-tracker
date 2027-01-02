@@ -161,7 +161,8 @@ class PermissionTest(unittest.TestCase):
     def test_invalid_initial_configuration(self):
         with self.engine.begin() as db:
             db.execute(auth.accounts.delete().where(auth.accounts.c.username == "admin"))
-            for username, password in [("owner", ""), ("", self.password), ("reader", self.password)]:
+            for username, password in [("owner", ""), ("", self.password), ("reader", self.password),
+                                       ("owner", self.password + "\n"), ("owner", "\r" + self.password)]:
                 with patch.dict("os.environ", ADMIN_USERNAME=username, ADMIN_PASSWORD=password):
                     with self.assertRaises(auth.AdminConfigError):
                         auth.initialize_admin(db)

@@ -36,7 +36,7 @@ LIFETIME = 12 * 3600
 
 class Credentials(BaseModel):
     username: str = Field(pattern=r"^[a-zA-Z0-9_.-]{1,48}$")
-    password: str = Field(min_length=10, max_length=256, repr=False)
+    password: str = Field(min_length=10, max_length=256, pattern=r"^[^\r\n]+$", repr=False)
 
 
 # Bound concurrent scrypt memory use in FastAPI's worker pool.
@@ -89,7 +89,7 @@ def initialize_admin(db):
         except ValidationError:
             raise AdminConfigError(
                 "请检查 ADMIN_USERNAME（1～48 位英文、数字、点、下划线或短横线）"
-                "和 ADMIN_PASSWORD（10～256 个字符）"
+                "和 ADMIN_PASSWORD（单行，10～256 个字符）"
             ) from None
         try:
             save_account(db, credentials)

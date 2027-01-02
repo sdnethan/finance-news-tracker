@@ -15,7 +15,7 @@
 |DB_NAME|控制台已创建的数据库名，建议 utf8mb4|
 |DB_SSL|true 开启 TLS 并校验证书和主机名，false 关闭|
 |ADMIN_USERNAME|首次创建的管理员用户名，自定义 1～48 个英文字母、数字、点、下划线或短横线，区分大小写|
-|ADMIN_PASSWORD|自定义初始密码，10～256 个字符，建议用单引号包裹，转义方式同 DB_PASSWORD|
+|ADMIN_PASSWORD|自定义单行初始密码，10～256 个字符，建议用单引号包裹，转义方式同 DB_PASSWORD|
 |DB_SSL_CA|使用系统信任的 CA 时留空。私有 CA 下载到项目 certs/cloud.pem，确保容器用户可读，此处填 /certs/cloud.pem|
 
 在运行 Docker 的主机查询公网出口 IPv4（例如 `curl -4 https://api.ipify.org`）。进入云数据库控制台的实例 → 网络/安全 → 白名单或安全组，添加该 IP/32，允许访问 DB_PORT 并保存。使用公网连接时确认公网端点已启用。经 NAT 或 VPN 时填写实际出口地址，动态 IP 变化后需更新。走内网时确保主机能路由到数据库并放行实际内网来源。
