@@ -14,6 +14,9 @@ def fingerprint(link, title):
 def matches(text, words):
     for word in words:
         pattern = re.escape(word)
+        if word in ("上證", "深證", "上证", "深证"):
+            # Exclude common non-index nouns without limiting market verbs.
+            pattern += r"(?!券|明|供|據|据|書|书|件|人|[實实](?![現现時时])|言|物|照|號|号)"
         if word.isascii():
             pattern = rf"(?<![a-z0-9]){pattern}(?![a-z0-9])"
         if re.search(pattern, text, re.I):
