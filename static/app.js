@@ -491,7 +491,7 @@ function setupAccount(username) {
   watched = readFollowing()
   $('#username').textContent = username
   $('#account').hidden = false
-  for (const selector of ['#subscriptions', '#refresh', '#add-user']) {
+  for (const selector of ['#subscriptions', '#refresh', '#manage-users']) {
     $(selector).hidden = !menus.is_admin
   }
   notificationKey = 'jingcai.notify.' + username
@@ -548,23 +548,68 @@ $('#logout').onclick = async () => {
     $('#status').textContent = error.message
   }
 }
-$('#add-user').onclick = () => {
-  $('#account').open = false
-  $('#create-user').reset()
-  $('#create-user output').textContent = ''
-  $('#new-user').showModal()
-}
-$('#cancel-user').onclick = () => $('#new-user').close()
-$('#create-user').onsubmit = async event => {
-  event.preventDefault()
-  const form = event.target
-  const output = form.querySelector('output')
+const userDialog = $('#user-management')
+const userForm = $('#create-user')
+const userMessage = $('#user-message')
+let userRequest = 0
+
+async function refreshUsers() {
+  const request = ++userRequest
+  const list = $('#user-list')
+  list.textContent = '正在读取用户…'
   try {
-    const user = await api('users', 'POST', Object.fromEntries(new FormData(form)))
-    form.reset()
-    output.textContent = '已创建账号 ' + user.username
+    const {items} = await api('users')
+    if (request !== userRequest) return
+    list.replaceChildren()
+    for (const user of items) {
+      const row = node('li', '')
+      row.append(node('strong', user.username), node('span', user.is_admin ? '管理员' : '普通用户'))
+      if (!user.is_admin) {
+        const remove = node('button', '删除', 'delete-user')
+        remove.setAttribute('aria-label', '删除用户 ' + user.username)
+        remove.onclick = async () => {
+          if (!confirm('确认删除用户“' + user.username + '”？该用户所有设备将退出登录。')) return
+          remove.disabled = true
+          try {
+            await api('users?username=' + encodeURIComponent(user.username), 'DELETE')
+            userMessage.textContent = '已删除用户 ' + user.username
+            await refreshUsers()
+          } catch (error) {
+            remove.disabled = false
+            userMessage.textContent = error.message
+          }
+        }
+        row.append(remove)
+      }
+      list.append(row)
+    }
   } catch (error) {
-    output.textContent = error.message
+    if (request === userRequest) list.textContent = error.message
+  }
+}
+
+$('#manage-users').onclick = () => {
+  $('#account').open = false
+  userForm.reset()
+  userMessage.textContent = ''
+  userDialog.showModal()
+  refreshUsers()
+}
+$('#close-users').onclick = () => userDialog.close()
+userDialog.onclose = () => userForm.reset()
+userForm.onsubmit = async event => {
+  event.preventDefault()
+  const submit = userForm.querySelector('button')
+  submit.disabled = true
+  try {
+    const user = await api('users', 'POST', Object.fromEntries(new FormData(userForm)))
+    userForm.reset()
+    userMessage.textContent = '已创建用户 ' + user.username
+    await refreshUsers()
+  } catch (error) {
+    userMessage.textContent = error.message
+  } finally {
+    submit.disabled = false
   }
 }
 

@@ -4,7 +4,7 @@
 
 ## 一键运行
 
-安装 Docker 和 Compose v2 或更新版本。在项目根目录执行 `cp .env.example .env`，按下表编辑本地 .env。使用已创建的空库，给专用账号该库的 SELECT、INSERT、UPDATE、CREATE、INDEX、REFERENCES 权限。应用首次启动自动建表，只连接指定库。请勿提交 .env 或把密码发到聊天中。
+安装 Docker 和 Compose v2 或更新版本。在项目根目录执行 `cp .env.example .env`，按下表编辑本地 .env。使用已创建的空库，给专用账号该库的 SELECT、INSERT、UPDATE、DELETE、CREATE、INDEX、REFERENCES 权限。应用首次启动自动建表，只连接指定库。请勿提交 .env 或把密码发到聊天中。
 
 |变量|填写说明|
 |---|---|
@@ -30,9 +30,9 @@ docker compose up -d
 
 升级时保留原数据库配置，执行 `docker compose up -d --build`。已有管理员的数据库继续使用原账号和密码，包括旧版的 admin。修改初始配置不会改名、覆盖密码或提升普通用户权限。两个 ADMIN 变量都留空时仍可执行 `docker compose exec app python auth.py admin` 交互创建旧版管理员。
 
-登录后点击右上角用户名 → 创建普通账号。用户名区分大小写，允许 1～48 个英文字母、数字、点、下划线和短横线。重设密码用 `docker compose exec app python auth.py 用户名 --reset`，随后执行 `docker compose restart app` 注销全部会话。会话保存在单个应用进程中，登录 12 小时后或应用重启后需重新登录。远程使用请通过 HTTPS 或 SSH 端口转发访问。
+管理员登录后点击右上角用户名 → 用户管理，可查看账号清单、新建普通用户或确认删除普通用户。删除会注销该账号的所有会话，管理员账号受保护。已有部署请给数据库账号补充 accounts 表的 DELETE 权限。用户名区分大小写，允许 1～48 个英文字母、数字、点、下划线和短横线。重设密码用 `docker compose exec app python auth.py 用户名 --reset`，随后执行 `docker compose restart app` 注销全部会话。会话保存在单个应用进程中，登录 12 小时后或应用重启后需重新登录。远程使用请通过 HTTPS 或 SSH 端口转发访问。
 
-所有账号登录后可阅读资讯、关注、查看事件和导出 CSV。关注按账号保存在当前浏览器，升级前的关注归 admin。仅管理员可管理订阅、手动抓取和创建账号。
+所有账号登录后可阅读资讯、关注、查看事件和导出 CSV。关注按账号保存在当前浏览器，升级前的关注归 admin。仅管理员可管理订阅、手动抓取和管理用户。
 
 ### 重要资讯通知
 

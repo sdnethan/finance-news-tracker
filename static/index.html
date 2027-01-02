@@ -16,7 +16,7 @@
     <summary id="username"></summary>
     <div>
       <button id="notify">开启重要资讯通知</button>
-      <button id="add-user" hidden>创建普通账号</button>
+      <button id="manage-users" hidden>用户管理</button>
       <button id="logout">退出登录</button>
     </div>
   </details>
@@ -78,13 +78,17 @@
     </div>
   </main>
 </div>
-<dialog id="new-user">
+<dialog id="user-management" aria-labelledby="user-heading">
+  <div class="user-heading">
+    <h2 id="user-heading">用户管理</h2>
+    <button id="close-users">关闭</button>
+  </div>
   <form method="post" id="create-user">
-    <h2>创建普通账号</h2>
-    <label>用户名<input name="username" pattern="[a-zA-Z0-9_.\-]{1,48}" placeholder="英文、数字、点、短横线或下划线" required></label>
+    <label>用户名<input name="username" pattern="[a-zA-Z0-9_.\-]{1,48}" placeholder="英文、数字、点、短横线或下划线" maxlength="48" required></label>
     <label>密码<input name="password" type="password" autocomplete="new-password" minlength="10" placeholder="至少 10 个字符" required></label>
-    <output role="status"></output>
-    <div><button type="button" id="cancel-user">关闭</button> <button class="primary">创建</button></div>
+    <button class="primary">新建普通用户</button>
   </form>
+  <output id="user-message" role="status"></output>
+  <ul id="user-list"></ul>
 </dialog>
 </body></html>

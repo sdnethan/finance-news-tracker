@@ -159,9 +159,21 @@ html {scroll-padding-top:calc(var(--header-height) + 16px)}
   #subscription-form {padding:10px 12px}
   #subscription-form label {width:100%}
 }
-dialog {background:white;width:min(92vw,380px);border:none;padding:32px;border-radius:16px;color:#162940}
+dialog {background:white;width:min(94vw,680px);border:none;padding:32px;border-radius:16px;color:#162940}
 dialog::backdrop {background:#11263e88}
-#create-user {display:grid;gap:18px}
+.user-heading {display:flex;align-items:center;justify-content:space-between}
+#create-user {margin:20px 0;align-items:end}
+#create-user label {flex:1;min-width:min(190px,100%)}
+#user-message {color:#36516b}
+#user-list {list-style:none;margin:12px 0 0;padding:0;max-height:42vh;overflow:auto}
+#user-list li {display:grid;grid-template-columns:minmax(0,1fr) 80px 60px;align-items:center;gap:8px;padding:12px 0;border-top:1px solid var(--line)}
+#user-list strong {overflow-wrap:anywhere}
+#user-list span {color:#60738a}
+.delete-user {color:#a03424;padding:4px}
+@media(max-width:560px) {
+  #user-management {padding:18px}
+  #create-user {display:grid;grid-template-columns:minmax(0,1fr)}
+}
 #create-user label {display:grid;gap:6px}
 output:empty {display:none}
 #account {margin-left:auto;position:relative}
