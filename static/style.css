@@ -87,7 +87,7 @@ article h3 {margin:24px 0 10px}
 .entry:before {content:"";position:absolute;top:6px;left:-6px;border-radius:50%;width:10px;height:10px;background:var(--accent)}
 .entry a {font-weight:600;padding:0;border:0;margin:6px 0}
 .entry p {margin:8px 0}
-.event-list article,:is(.timeline,.story-view) :is(aside,form,section) {display:none}
+.event-list article,:is(.timeline,.story-view) .layout :is(aside,form,section) {display:none}
 .event-list .columns,:is(.timeline,.story-view) :is(.columns,.layout) {display:block;max-width:920px;margin:auto}
 :is(.timeline,.story-view) article {position:static;max-height:none}
 .story-view #detail .story-back {margin-bottom:14px}
