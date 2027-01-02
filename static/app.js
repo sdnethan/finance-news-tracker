@@ -487,14 +487,15 @@ let lastAlert = null
 let notificationKey
 
 function setupAccount(username) {
-  if (!menus.is_admin) storageKey += '.' + username
+  const preferenceId = menus.account_id === 'legacy' ? username : ':' + menus.account_id
+  if (!menus.is_admin) storageKey += '.' + preferenceId
   watched = readFollowing()
   $('#username').textContent = username
   $('#account').hidden = false
   for (const selector of ['#subscriptions', '#refresh', '#manage-users']) {
     $(selector).hidden = !menus.is_admin
   }
-  notificationKey = 'jingcai.notify.' + username
+  notificationKey = 'jingcai.notify.' + preferenceId
   $('#notify').onclick = async () => {
     try {
       if (localStorage.getItem(notificationKey)) {
@@ -571,7 +572,8 @@ async function refreshUsers() {
           if (!confirm('确认删除用户“' + user.username + '”？该用户所有设备将退出登录。')) return
           remove.disabled = true
           try {
-            await api('users?username=' + encodeURIComponent(user.username), 'DELETE')
+            const query = new URLSearchParams({username:user.username, account_id:user.account_id})
+            await api('users?' + query, 'DELETE')
             userMessage.textContent = '已删除用户 ' + user.username
             await refreshUsers()
           } catch (error) {
@@ -616,7 +618,7 @@ userForm.onsubmit = async event => {
 async function poll() {
   try {
     const s = await api('status')
-    if (menus && menus.username !== s.username) return location.reload()
+    if (menus && (menus.username !== s.username || menus.account_id !== s.account_id)) return location.reload()
     if (!menus) {
       menus = s
       mode = currentMode()

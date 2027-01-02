@@ -14,7 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from auth import (AdminConfigError, Credentials, Session, accounts, admin, delete_reader, initialize_admin,
+from auth import (AdminConfigError, Credentials, Session, account_ids, accounts, admin, delete_reader, initialize_admin,
                   login_user, logout_user, save_account, signed_in)
 from events import event_anchors, events_for, followed_events, timeline
 from collector import collect, log, update_history, utcnow
@@ -121,7 +121,7 @@ def home(request: Request):
 @readers.get("/api/status")
 def status(session: Session = Depends(signed_in)):
     children = {parent: list(items) for parent, items in SUBCATEGORIES.items()}
-    return dict(**state, alerts=alerts, username=session.username, is_admin=session.is_admin,
+    return dict(**state, alerts=alerts, username=session.username, is_admin=session.is_admin, account_id=session.account_id,
                 categories=[*config["categories"], "其他"],
                 assets=list(config["instruments"]), commodities=list(COMMODITIES),
                 subcategories=children, asset_menu=ASSET_MENU, category_menu=CATEGORY_MENU)
@@ -163,14 +163,16 @@ def logout(request: Request, response: Response):
 
 @managers.get("/api/users")
 def list_users(db: DB, manager: Session = Depends(admin)):
-    names = db.scalars(sa.select(accounts.c.username).order_by(accounts.c.username))
-    return {"items": [dict(username=name, is_admin=name == manager.username) for name in names]}
+    rows = db.execute(sa.select(accounts.c.username, account_ids.c.account_id)
+                      .outerjoin(account_ids).order_by(accounts.c.username))
+    return {"items": [dict(username=row.username, is_admin=row.username == manager.username,
+                           account_id=row.account_id or "legacy") for row in rows]}
 
 
 @managers.delete("/api/users")
 def remove_user(db: DB, username: Annotated[str, Query(pattern=r"^[a-zA-Z0-9_.-]{1,48}$")],
-                manager: Session = Depends(admin)):
-    delete_reader(db, username, manager)
+                account_id: str, manager: Session = Depends(admin)):
+    delete_reader(db, username, account_id, manager)
     return {"username": username}
 
 

@@ -20,7 +20,9 @@ class PermissionTest(unittest.TestCase):
         with engine.begin() as db:
             db.connection.driver_connection.create_collation("utf8mb4_bin",
                                                               lambda a, b: (a > b) - (a < b))
+            db.exec_driver_sql("PRAGMA foreign_keys = ON")
             auth.accounts.create(db)
+            auth.account_ids.create(db)
             auth.administrator.create(db)
             for name in ("admin", "reader"):
                 auth.save_account(db, auth.Credentials(username=name, password=self.password))
@@ -141,7 +143,7 @@ class PermissionTest(unittest.TestCase):
                 auth.initialize_admin(db)
             auth.save_account(db, auth.Credentials(username="admin", password=self.password))
         self.login("owner")
-        self.assertEqual(self.client.delete("/api/users?username=owner").status_code, 403)
+        self.assertEqual(self.client.delete("/api/users?username=owner&account_id=legacy").status_code, 403)
         self.assertTrue(self.client.get("/api/status").json()["is_admin"])
         body = {"username": "guest", "password": self.password}
         self.assertEqual(self.client.post("/api/users", json=body).status_code, 201)
@@ -171,18 +173,21 @@ class PermissionTest(unittest.TestCase):
     def test_delete_reader_revokes_all_sessions_and_protects_admin(self):
         self.login("admin")
         users = self.client.get("/api/users").json()["items"]
-        self.assertEqual(users, [{"username": "admin", "is_admin": True},
-                                 {"username": "reader", "is_admin": False}])
-        self.assertEqual(self.client.delete("/api/users?username=admin").status_code, 403)
+        self.assertEqual([(u["username"], u["is_admin"]) for u in users],
+                         [("admin", True), ("reader", False)])
+        self.assertEqual(self.client.delete("/api/users?username=admin&account_id=legacy").status_code, 403)
         readers = [TestClient(main.app) for _ in range(2)]
         body = {"username": "reader", "password": self.password}
         for reader in readers:
             self.addCleanup(reader.close)
             self.assertEqual(reader.post("/api/login", json=body).status_code, 200)
-        path = "/api/users?username=reader"
+        path = "/api/users?username=reader&account_id=" + users[1]["account_id"]
         self.assertEqual(self.client.delete(path).status_code, 200)
         self.assertEqual(self.client.delete(path).status_code, 404)
         self.assertEqual(readers[0].post("/api/login", json=body).status_code, 401)
         self.assertEqual(self.client.post("/api/users", json=body).status_code, 201)
         for reader in readers:
             self.assertEqual(reader.get("/api/status").status_code, 401)
+        self.assertEqual(self.client.delete(path).status_code, 409)
+        self.login("reader")
+        self.assertNotEqual(self.client.get("/api/status").json()["account_id"], users[1]["account_id"])

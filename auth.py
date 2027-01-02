@@ -22,6 +22,15 @@ accounts = sa.Table(
     sa.Column("password_hash", sa.BINARY(32), nullable=False),
     mysql_charset="utf8mb4",
 )
+# Legacy accounts have no row and keep their original browser storage keys.
+account_ids = sa.Table(
+    "account_ids", metadata,
+    sa.Column("username", sa.String(48, collation="utf8mb4_bin"),
+              sa.ForeignKey(accounts.c.username, ondelete="CASCADE"), primary_key=True),
+    sa.Column("account_id", sa.String(32), nullable=False),
+    mysql_charset="utf8mb4",
+)
+
 # A singleton records the initial choice independently of later environment edits.
 administrator = sa.Table(
     "administrator", metadata,
@@ -66,6 +75,8 @@ def save_account(db, credentials, replace=False):
     statement = accounts.insert().values(username=credentials.username, salt=salt, password_hash=digest)
     try:
         db.execute(statement)
+        db.execute(account_ids.insert().values(username=credentials.username,
+                                               account_id=secrets.token_hex(16)))
     except sa.exc.IntegrityError:
         raise HTTPException(409, "用户名已存在") from None
 
@@ -105,6 +116,7 @@ class Session:
     username: str
     expires: float
     is_admin: bool
+    account_id: str
 
 
 sessions = {}
@@ -127,13 +139,21 @@ def admin(session: Session = Depends(signed_in)) -> Session:
     return session
 
 
-def delete_reader(db, username, manager):
+def delete_reader(db, username, account_id, manager):
     if username == manager.username:
         raise HTTPException(403, "不能删除管理员账号")
     with db.begin():
-        deleted = db.execute(accounts.delete().where(accounts.c.username == username))
-        if not deleted.rowcount:
+        user = db.scalar(sa.select(accounts.c.username).where(
+            accounts.c.username == username
+        ).with_for_update())
+        if user is None:
             raise HTTPException(404, "用户不存在")
+        current_id = db.scalar(sa.select(account_ids.c.account_id).where(
+            account_ids.c.username == username
+        )) or "legacy"
+        if current_id != account_id:
+            raise HTTPException(409, "该账号已变更，请重新打开用户管理")
+        db.execute(accounts.delete().where(accounts.c.username == username))
         # Revoke before releasing the row lock so a recreated user keeps its own sessions.
         with session_lock:
             for token in [key for key, session in sessions.items() if session.username == username]:
@@ -183,13 +203,16 @@ def login_user(db, credentials, request: Request, response: Response):
     ).with_for_update())
     if current != row.password_hash:
         raise HTTPException(401, "账号已变更，请重新登录")
+    account_id = db.scalar(sa.select(account_ids.c.account_id).where(
+        account_ids.c.username == row.username
+    )) or "legacy"
     owner = db.scalar(sa.select(administrator.c.username).where(administrator.c.id == 1))
     token = secrets.token_urlsafe(32)
     with session_lock:
         for key in [key for key, session in sessions.items() if session.expires <= now]:
             del sessions[key]
         sessions.pop(request.cookies.get(COOKIE), None)
-        sessions[token] = Session(row.username, now + LIFETIME, row.username == (owner or "admin"))
+        sessions[token] = Session(row.username, now + LIFETIME, row.username == (owner or "admin"), account_id)
     response.set_cookie(COOKIE, token, max_age=LIFETIME, httponly=True, samesite="strict",
                         secure=request.url.scheme == "https")
     return {"username": row.username}
@@ -216,6 +239,7 @@ if __name__ == "__main__":
         parser.error("用户名仅允许英文字母、数字、点、下划线和短横线，密码长度 10 至 256")
     engine = connect()
     accounts.create(engine, checkfirst=True)
+    account_ids.create(engine, checkfirst=True)
     with engine.begin() as db:
         try:
             save_account(db, credentials, args.reset)
