@@ -15,6 +15,7 @@ class PermissionTest(unittest.TestCase):
         engine = sa.create_engine("sqlite://", poolclass=sa.pool.StaticPool,
                                   connect_args={"check_same_thread": False})
         self.addCleanup(engine.dispose)
+        self.engine = engine
         self.password = secrets.token_urlsafe(18)
         with engine.begin() as db:
             db.connection.driver_connection.create_collation("utf8mb4_bin",
@@ -83,3 +84,12 @@ class PermissionTest(unittest.TestCase):
             main.wake.clear()
             self.assertEqual(self.client.post("/api/refresh").status_code, 202)
             self.assertIsNone(main.state["source"])
+
+    def test_reset_requires_existing_account(self):
+        credentials = auth.Credentials(username="typo", password=self.password)
+        with self.engine.begin() as db:
+            with self.assertRaises(auth.HTTPException) as error:
+                auth.save_account(db, credentials, replace=True)
+            self.assertEqual(error.exception.status_code, 404)
+            self.assertIsNone(db.scalar(sa.select(auth.accounts.c.username).where(
+                auth.accounts.c.username == credentials.username)))

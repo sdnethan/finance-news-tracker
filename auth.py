@@ -10,7 +10,6 @@ from threading import BoundedSemaphore, Lock
 import sqlalchemy as sa
 from fastapi import Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy.dialects.mysql import insert
 
 from storage import connect, metadata
 
@@ -47,9 +46,14 @@ def derive(password, salt):
 def save_account(db, credentials, replace=False):
     salt = secrets.token_bytes(16)
     digest = derive(credentials.password, salt)
-    statement = insert(accounts).values(username=credentials.username, salt=salt, password_hash=digest)
     if replace:
-        statement = statement.on_duplicate_key_update(salt=salt, password_hash=digest)
+        result = db.execute(accounts.update().where(
+            accounts.c.username == credentials.username
+        ).values(salt=salt, password_hash=digest))
+        if not result.rowcount:
+            raise HTTPException(404, "账号不存在")
+        return
+    statement = accounts.insert().values(username=credentials.username, salt=salt, password_hash=digest)
     try:
         db.execute(statement)
     except sa.exc.IntegrityError:
