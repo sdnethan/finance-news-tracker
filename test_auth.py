@@ -122,3 +122,10 @@ class PermissionTest(unittest.TestCase):
 
         with patch("auth.derive", side_effect=during_verification):
             self.assertEqual(self.client.post("/api/login", json=body).status_code, 401)
+
+    def test_client_budget_spans_distinct_usernames(self):
+        with patch("auth.derive", return_value=bytes(32)):
+            for i in range(31):
+                body = {"username": f"missing{i}", "password": self.password}
+                response = self.client.post("/api/login", json=body)
+                self.assertEqual(response.status_code, 401 if i < 30 else 429)

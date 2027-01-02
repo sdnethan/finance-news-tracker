@@ -88,23 +88,22 @@ def admin(username: str = Depends(signed_in)):
 
 # Keep a bounded one-minute attempt window per client and username in this single-process app.
 attempts = OrderedDict()
+verifying = set()
 
 
 def login_user(db, credentials, request: Request, response: Response):
     client = request.client.host if request.client else "unknown"
-    key = (client, credentials.username)
+    limits = ((client, 30), ((client, credentials.username), 5))
     with session_lock:
         now = time.monotonic()
-        recent = [t for t in attempts.get(key, []) if t > now - 60]
-        if len(recent) >= 5:
-            raise HTTPException(429, "登录尝试次数过多，请稍后重试")
-        # Reserve before verification so concurrent attempts share the same budget.
-        recent.append(now)
-        attempts[key] = recent
-        attempts.move_to_end(key)
-        if len(attempts) > 4096:
-            attempts.popitem(last=False)
-
+        # Leave a hashing slot available to other clients even when usernames vary.
+        if client in verifying:
+            raise HTTPException(429, "登录验证中，请稍后重试")
+        for key, limit in limits:
+            recent = [t for t in attempts.get(key, []) if t > now - 60]
+            if len(recent) >= limit:
+                raise HTTPException(429, "登录尝试次数过多，请稍后重试")
+        verifying.add(client)
     failed = False
     try:
         row = db.execute(sa.select(accounts).where(
@@ -115,13 +114,14 @@ def login_user(db, credentials, request: Request, response: Response):
         if failed:
             raise HTTPException(401, "用户名或密码错误")
     finally:
-        if not failed:
-            with session_lock:
-                current = attempts.get(key, [])
-                if now in current:
-                    current.remove(now)
-                    if not current:
-                        del attempts[key]
+        with session_lock:
+            verifying.remove(client)
+            if failed:
+                for key, limit in limits:
+                    recent = [t for t in attempts.pop(key, []) if t > now - 60]
+                    attempts[key] = recent + [now]
+                    if len(attempts) > 4096:
+                        attempts.popitem(last=False)
     now = time.monotonic()
     token = secrets.token_urlsafe(32)
     with session_lock:
