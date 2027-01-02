@@ -195,6 +195,7 @@ output:empty {display:none}
   #account summary {max-width:76px}
 }
 @media(max-width:400px) {
+  nav button {font-size:13px;padding-inline:3px}
   h1 {font-size:16px}
   #refresh {font-size:12px;padding:6px}
   #account summary {max-width:62px}
