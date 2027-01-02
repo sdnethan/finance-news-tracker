@@ -1,0 +1,163 @@
+"""Accounts live in MySQL. The single app process owns short-lived login sessions."""
+import argparse
+import hashlib
+import secrets
+import time
+from collections import OrderedDict
+from dataclasses import dataclass
+from getpass import getpass
+from threading import BoundedSemaphore, Lock
+
+import sqlalchemy as sa
+from fastapi import Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field, ValidationError
+
+from storage import connect, metadata
+
+accounts = sa.Table(
+    "accounts", metadata,
+    sa.Column("username", sa.String(48, collation="utf8mb4_bin"), primary_key=True),
+    sa.Column("salt", sa.BINARY(16), nullable=False),
+    sa.Column("password_hash", sa.BINARY(32), nullable=False),
+    mysql_charset="utf8mb4",
+)
+COOKIE = "jingcai_session"
+LIFETIME = 12 * 3600
+
+
+class Credentials(BaseModel):
+    username: str = Field(pattern=r"^[a-zA-Z0-9_.-]{1,48}$")
+    password: str = Field(min_length=10, max_length=256, repr=False)
+
+
+# Bound concurrent scrypt memory use in FastAPI's worker pool.
+hash_slots = BoundedSemaphore(2)
+
+
+def derive(password, salt):
+    if not hash_slots.acquire(blocking=False):
+        raise HTTPException(429, "登录繁忙，请稍后重试")
+    try:
+        return hashlib.scrypt(password.encode(), salt=salt, n=2**15, r=8, p=3,
+                              maxmem=64 * 1024**2, dklen=32)
+    finally:
+        hash_slots.release()
+
+
+def save_account(db, credentials, replace=False):
+    salt = secrets.token_bytes(16)
+    digest = derive(credentials.password, salt)
+    if replace:
+        result = db.execute(accounts.update().where(
+            accounts.c.username == credentials.username
+        ).values(salt=salt, password_hash=digest))
+        if not result.rowcount:
+            raise HTTPException(404, "账号不存在")
+        return
+    statement = accounts.insert().values(username=credentials.username, salt=salt, password_hash=digest)
+    try:
+        db.execute(statement)
+    except sa.exc.IntegrityError:
+        raise HTTPException(409, "用户名已存在") from None
+
+
+@dataclass(frozen=True)
+class Session:
+    username: str
+    expires: float
+
+
+sessions = {}
+session_lock = Lock()
+
+
+def signed_in(request: Request):
+    token = request.cookies.get(COOKIE)
+    with session_lock:
+        session = sessions.get(token)
+        if not session or session.expires <= time.monotonic():
+            sessions.pop(token, None)
+            raise HTTPException(401, "请登录")
+    return session.username
+
+
+def admin(username: str = Depends(signed_in)):
+    if username != "admin":
+        raise HTTPException(403, "仅 admin 可执行此操作")
+
+
+# Keep a bounded one-minute attempt window per client and username in this single-process app.
+attempts = OrderedDict()
+verifying = set()
+
+
+def login_user(db, credentials, request: Request, response: Response):
+    client = request.client.host if request.client else "unknown"
+    limits = ((client, 30), ((client, credentials.username), 5))
+    with session_lock:
+        now = time.monotonic()
+        # Leave a hashing slot available to other clients even when usernames vary.
+        if client in verifying:
+            raise HTTPException(429, "登录验证中，请稍后重试")
+        for key, limit in limits:
+            recent = [t for t in attempts.get(key, []) if t > now - 60]
+            if len(recent) >= limit:
+                raise HTTPException(429, "登录尝试次数过多，请稍后重试")
+        verifying.add(client)
+    failed = False
+    try:
+        row = db.execute(sa.select(accounts).where(
+            accounts.c.username == credentials.username
+        )).first()
+        digest = derive(credentials.password, row.salt if row else bytes(16))
+        failed = not row or not secrets.compare_digest(digest, row.password_hash)
+        if failed:
+            raise HTTPException(401, "用户名或密码错误")
+    finally:
+        with session_lock:
+            verifying.remove(client)
+            if failed:
+                for key, limit in limits:
+                    recent = [t for t in attempts.pop(key, []) if t > now - 60]
+                    attempts[key] = recent + [now]
+                    if len(attempts) > 4096:
+                        attempts.popitem(last=False)
+    now = time.monotonic()
+    token = secrets.token_urlsafe(32)
+    with session_lock:
+        for key in [key for key, session in sessions.items() if session.expires <= now]:
+            del sessions[key]
+        sessions.pop(request.cookies.get(COOKIE), None)
+        sessions[token] = Session(row.username, now + LIFETIME)
+    response.set_cookie(COOKIE, token, max_age=LIFETIME, httponly=True, samesite="strict",
+                        secure=request.url.scheme == "https")
+    return {"username": row.username}
+
+
+def logout_user(request: Request, response: Response):
+    with session_lock:
+        sessions.pop(request.cookies.get(COOKIE), None)
+    response.delete_cookie(COOKIE, httponly=True, samesite="strict")
+    return {"ok": True}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="创建鲸财资讯账号")
+    parser.add_argument("username")
+    parser.add_argument("--reset", action="store_true", help="重设密码")
+    args = parser.parse_args()
+    password = getpass("输入密码（10 至 256 个字符）：")
+    if password != getpass("确认密码："):
+        parser.error("两次输入的密码不同")
+    try:
+        credentials = Credentials(username=args.username, password=password)
+    except ValidationError:
+        parser.error("用户名仅允许英文字母、数字、点、下划线和短横线，密码长度 10 至 256")
+    engine = connect()
+    accounts.create(engine, checkfirst=True)
+    with engine.begin() as db:
+        try:
+            save_account(db, credentials, args.reset)
+        except HTTPException as error:
+            parser.error(error.detail)
+    print("账号已保存" + ("，请重启 app 以注销已有会话" if args.reset else ""))

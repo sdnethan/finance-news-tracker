@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -11,8 +12,9 @@ from bs4 import BeautifulSoup
 from sqlalchemy.dialects.mysql import insert
 
 from rules import classify, config, fingerprint
-from storage import news
-from quotes import get_quotes, save_quotes, LABELS
+from storage import feed_status, news
+from subscriptions import active_feeds, edit_lock, fetch_public_feed
+from quotes import get_quotes, save_quotes, YAHOO
 
 log = logging.getLogger("uvicorn.error")
 
@@ -21,11 +23,14 @@ def utcnow():
     return datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
 
 
-def fetch(name, url, parse):
+def fetch(name, url, parse, *, public_feed=False):
     for attempt in range(3):
         try:
-            response = httpx.get(url, timeout=8, follow_redirects=True,
-                                 headers={"User-Agent": "Mozilla/5.0 FinanceTracker/1.0"})
+            headers = {"User-Agent": "Mozilla/5.0 FinanceTracker/1.0"}
+            if public_feed:
+                response = asyncio.run(fetch_public_feed(url, headers))
+            else:
+                response = httpx.get(url, timeout=8, follow_redirects=True, headers=headers)
             response.raise_for_status()
             return parse(response)
         except Exception as error:
@@ -46,7 +51,7 @@ def read_feed(item):
         return entries
 
     rows = {}
-    for entry in fetch(source, url, parse):
+    for entry in fetch(source, url, parse, public_feed=config["feeds"].get(source) != url):
         try:
             title = entry.get("title", "").strip()[:1000]
             link = entry.get("link", "").strip()
@@ -57,27 +62,44 @@ def read_feed(item):
             summary = BeautifulSoup(entry.get("summary", ""), "html.parser").get_text(" ", strip=True)[:600]
             rows[key] = dict(id=key, title=title, link=link, source=source, summary=summary,
                              published=datetime(*date[:6]) if date else utcnow(),
-                             **classify(title + " " + summary))
+                             **classify(title + "\n" + summary))
         except (TypeError, ValueError, OverflowError):
             log.warning("%s 跳过格式错误的条目", source)
     return rows
 
 
-def collect(engine):
+def fetch_subscription(item):
+    try:
+        rows = read_feed(item)
+    except Exception as error:
+        log.warning("%s 解析失败 %s", item[0], type(error).__name__)
+        rows = {}
+    return rows, utcnow()
+
+
+def collect(engine, source=None, on_commit=None):
     rows = {}
     failed = []
+    results = []
+    with engine.connect() as db:
+        feeds = active_feeds(db)
+    if source is not None:
+        feeds = {source: feeds[source]} if source in feeds else {}
     with ThreadPoolExecutor(max_workers=6) as pool:
         pending = pool.submit(get_quotes, fetch)
-        feeds = config["feeds"]
-        for name, batch in zip(feeds, pool.map(read_feed, feeds.items())):
+        for name, (batch, finished) in zip(feeds, pool.map(fetch_subscription, feeds.items())):
+            results.append(dict(source=name, finished=finished, success=bool(batch)))
             if not batch:
                 failed.append(name)
             rows.update(batch)
     quotes = pending.result()
     captured = utcnow()
     observed = list(rows.values())
-    failed.extend("行情 " + key for key in LABELS if key not in quotes)
-    with engine.begin() as db:
+    failed.extend("行情 " + key for key in [*YAHOO, "BTC", "ETH"] if key not in quotes)
+    with edit_lock, engine.begin() as db:
+        current = active_feeds(db)
+        results = [result for result in results
+                   if current.get(result["source"]) == feeds[result["source"]]]
         known = db.scalars(sa.select(news.c.id).where(news.c.id.in_(list(rows))))
         for key in known:
             del rows[key]
@@ -85,5 +107,35 @@ def collect(engine):
             statement = insert(news).values(list(rows.values()))
             db.execute(statement.on_duplicate_key_update(id=news.c.id))
         save_quotes(db, quotes, captured, observed)
+        if results:
+            report = insert(feed_status).values(results)
+            db.execute(report.on_duplicate_key_update(
+                finished=report.inserted.finished, success=report.inserted.success
+            ))
+    if on_commit and rows:
+        on_commit(rows.values())
     log.info("新增 %d 条，失败源 %s", len(rows), failed)
     return len(rows), failed
+
+
+def update_history(engine):
+    """Refresh stored labels in bounded batches when starting with existing news."""
+    last_id = ""
+    c = news.c
+    while True:
+        query = sa.select(c.id, c.title, c.summary, c.tags, c.assets).where(
+            c.id > last_id
+        ).order_by(c.id).limit(500)
+        with engine.connect() as db:
+            rows = db.execute(query).all()
+        if not rows:
+            return
+        updates = []
+        for row in rows:
+            result = classify(row.title + "\n" + (row.summary or ""))
+            if (row.tags, row.assets) != (result["tags"], result["assets"]):
+                updates.append(dict(key_id=row.id, tags=result["tags"], assets=result["assets"]))
+        if updates:
+            with engine.begin() as db:
+                db.execute(news.update().where(c.id == sa.bindparam("key_id")), updates)
+        last_id = rows[-1].id

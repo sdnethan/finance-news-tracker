@@ -2,8 +2,8 @@ from datetime import timedelta
 
 import sqlalchemy as sa
 
-from quotes import LABELS
-from rules import config, fingerprint, matches
+from quotes import LABELS, price_key
+from rules import config, fingerprint, matches, specific_assets
 from storage import news, prices
 
 
@@ -13,7 +13,7 @@ def group_events(rows, hours):
     for row in rows:
         text = row.title + " " + row.summary
         topics = [key for key, words in config["topics"].items() if matches(text, words)]
-        assets = row.assets or [""]
+        assets = specific_assets(row.assets) or [""]
         if not topics and not row.assets:
             continue
         for topic in topics or [""]:
@@ -44,10 +44,27 @@ def timeline(db, event):
     items = [dict(row) for row in db.execute(query).mappings()]
     series = []
     asset = event["asset"]
-    if asset:
+    if asset in LABELS:
         stop = event["end"] + timedelta(hours=config["window_hours"])
         query = sa.select(prices).where(
-            prices.c.asset == asset, prices.c.captured.between(event["start"], stop)
+            prices.c.asset == price_key(asset), prices.c.captured.between(event["start"], stop)
         ).order_by(prices.c.captured)
         series = [dict(row) for row in db.execute(query).mappings()]
     return dict(name=event["name"], items=items, prices=series, label=LABELS.get(asset))
+
+
+def event_anchors(group):
+    return [fingerprint(story_id, group["name"]) for story_id in group["ids"]]
+
+
+def followed_events(groups, event_ids):
+    # A late arrival can prepend a story or join two windows. An old first
+    # story still identifies the window it now belongs to.
+    requested = set(event_ids)
+    for group in groups:
+        for anchor in event_anchors(group):
+            if anchor in requested:
+                yield anchor, group
+                requested.remove(anchor)
+                if not requested:
+                    return

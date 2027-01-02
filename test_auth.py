@@ -1,0 +1,131 @@
+import asyncio
+from unittest.mock import patch
+import secrets
+import unittest
+
+import sqlalchemy as sa
+from fastapi.testclient import TestClient
+
+import auth
+import main
+
+
+class PermissionTest(unittest.TestCase):
+    def setUp(self):
+        engine = sa.create_engine("sqlite://", poolclass=sa.pool.StaticPool,
+                                  connect_args={"check_same_thread": False})
+        self.addCleanup(engine.dispose)
+        self.engine = engine
+        self.password = secrets.token_urlsafe(18)
+        with engine.begin() as db:
+            db.connection.driver_connection.create_collation("utf8mb4_bin",
+                                                              lambda a, b: (a > b) - (a < b))
+            auth.accounts.create(db)
+            for name in ("admin", "reader"):
+                auth.save_account(db, auth.Credentials(username=name, password=self.password))
+
+        def database():
+            with engine.connect() as db:
+                yield db
+
+        main.app.dependency_overrides[main.database] = database
+        self.addCleanup(main.app.dependency_overrides.clear)
+        self.addCleanup(auth.sessions.clear)
+        self.addCleanup(auth.attempts.clear)
+        self.client = TestClient(main.app)
+        self.addCleanup(self.client.close)
+
+    def login(self, name):
+        response = self.client.post("/api/login", json={"username": name, "password": self.password})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("HttpOnly", response.headers["set-cookie"])
+
+    def test_reader_and_guest_permissions(self):
+        for status in (401, 403):
+            for method, path in (("GET", "subscriptions"), ("POST", "subscriptions"),
+                                 ("DELETE", "subscriptions?source=example"), ("POST", "refresh"),
+                                 ("POST", "refresh?source=example"), ("POST", "users")):
+                with self.subTest(method=method, path=path, status=status):
+                    self.assertEqual(self.client.request(method, "/api/" + path).status_code, status)
+            if status == 401:
+                self.assertEqual(self.client.get("/api/export").status_code, 401)
+                self.login("reader")
+        self.assertEqual(self.client.get("/api/status").json()["username"], "reader")
+        self.client.post("/api/logout")
+        self.assertEqual(self.client.get("/api/status").status_code, 401)
+        self.assertFalse(auth.sessions)
+
+    def test_admin_can_create_only_readers(self):
+        self.login("admin")
+        body = {"username": "newreader", "password": self.password}
+        self.assertEqual(self.client.post("/api/users", json=body).status_code, 201)
+        self.assertEqual(self.client.post("/api/users", json=body).status_code, 409)
+        body["username"] = "admin"
+        self.assertEqual(self.client.post("/api/users", json=body).status_code, 409)
+        self.login("newreader")
+        self.assertEqual(self.client.post("/api/refresh").status_code, 403)
+
+    def test_bad_password_and_expiry(self):
+        body = {"username": "admin", "password": secrets.token_urlsafe(18)}
+        self.assertEqual(self.client.post("/api/login", json=body).status_code, 401)
+        self.assertFalse(auth.sessions)
+        self.login("admin")
+        with patch("auth.LIFETIME", -1):
+            self.login("admin")
+        self.assertEqual(self.client.get("/api/status").status_code, 401)
+
+    def test_manual_collection(self):
+        self.login("admin")
+        with (patch.object(main, "wake", asyncio.Event()),
+              patch.object(main, "state", dict(busy=False)),
+              patch.object(main, "active_feeds", return_value={"test": "url"})):
+            self.assertEqual(self.client.post("/api/refresh?source=test").status_code, 202)
+            self.assertEqual(main.state["source"], "test")
+            main.state["busy"] = False
+            main.wake.clear()
+            self.assertEqual(self.client.post("/api/refresh").status_code, 202)
+            self.assertIsNone(main.state["source"])
+
+    def test_reset_requires_existing_account(self):
+        credentials = auth.Credentials(username="typo", password=self.password)
+        with self.engine.begin() as db:
+            with self.assertRaises(auth.HTTPException) as error:
+                auth.save_account(db, credentials, replace=True)
+            self.assertEqual(error.exception.status_code, 404)
+            self.assertIsNone(db.scalar(sa.select(auth.accounts.c.username).where(
+                auth.accounts.c.username == credentials.username)))
+
+    def test_failed_logins_only_throttle_the_originating_client(self):
+        body = {"username": "admin", "password": secrets.token_urlsafe(20)}
+        with patch("auth.derive", return_value=bytes(32)):
+            for _ in range(5):
+                self.assertEqual(self.client.post("/api/login", json=body).status_code, 401)
+        self.assertEqual(self.client.post("/api/login", json=body).status_code, 429)
+        body["password"] = self.password
+        self.login("reader")
+        other = TestClient(main.app, client=("192.0.2.2", 5000))
+        self.addCleanup(other.close)
+        self.assertEqual(other.post("/api/login", json=body).status_code, 200)
+        body["username"] = "other"
+        self.assertEqual(other.post("/api/users", json=body).status_code, 201)
+
+    def test_inflight_login_reserves_the_last_attempt(self):
+        body = {"username": "admin", "password": secrets.token_urlsafe(20)}
+        with patch("auth.derive", return_value=bytes(32)):
+            for _ in range(4):
+                self.assertEqual(self.client.post("/api/login", json=body).status_code, 401)
+
+        def during_verification(password, salt):
+            with patch("auth.derive", return_value=bytes(32)):
+                self.assertEqual(self.client.post("/api/login", json=body).status_code, 429)
+            return bytes(32)
+
+        with patch("auth.derive", side_effect=during_verification):
+            self.assertEqual(self.client.post("/api/login", json=body).status_code, 401)
+
+    def test_client_budget_spans_distinct_usernames(self):
+        with patch("auth.derive", return_value=bytes(32)):
+            for i in range(31):
+                body = {"username": f"missing{i}", "password": self.password}
+                response = self.client.post("/api/login", json=body)
+                self.assertEqual(response.status_code, 401 if i < 30 else 429)

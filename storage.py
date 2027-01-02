@@ -81,3 +81,21 @@ snapshots = sa.Table(
     sa.ForeignKeyConstraint(["asset", "captured"], [prices.c.asset, prices.c.captured]),
     mysql_charset="utf8mb4",
 )
+
+
+feed_status = sa.Table(
+    "feed_status", metadata,
+    sa.Column("source", sa.String(200, collation="utf8mb4_bin"), primary_key=True),
+    sa.Column("finished", sa.DateTime, nullable=False),
+    sa.Column("success", sa.Boolean, nullable=False),
+    mysql_charset="utf8mb4",
+)
+
+
+feed_overrides = sa.Table(
+    "feed_overrides", metadata,
+    sa.Column("source", sa.String(200, collation="utf8mb4_bin"), primary_key=True),
+    sa.Column("url", sa.Text),
+    sa.Column("changed", sa.DateTime, nullable=False),
+    mysql_charset="utf8mb4",
+)

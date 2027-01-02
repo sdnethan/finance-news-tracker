@@ -3,18 +3,35 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>财讯脉络 · 全球财经追踪</title>
+<title>鲸财资讯 · 全球财经追踪</title>
 <link rel="stylesheet" href="/static/style.css">
 <script defer src="/static/app.js"></script>
 </head>
 <body>
 <header>
-  <h1><span class="logo">⌁</span> 财讯脉络</h1>
-  <nav><button id="feed" class="active">消息流</button><button id="events">事件追溯</button></nav>
-  <button id="refresh">↻　立即抓取</button>
+  <h1><span class="logo">⌁</span> 鲸财资讯</h1>
+  <nav><button id="following">我关注的</button><button id="feed" class="active">资讯列表</button><button id="events">事件追溯</button><button id="subscriptions" hidden>订阅管理</button></nav>
+  <button id="refresh" hidden>↻　立即抓取</button>
+  <details id="account" hidden>
+    <summary id="username"></summary>
+    <div>
+      <button id="notify">开启重要资讯通知</button>
+      <button id="add-user" hidden>创建普通账号</button>
+      <button id="logout">退出登录</button>
+    </div>
+  </details>
 </header>
 <div class="layout">
-  <aside><h3>关注品种</h3><div id="assets"></div><h3>消息分类</h3><div id="categories"></div></aside>
+  <aside>
+    <details open>
+      <summary>关注品种<small id="asset-choice">全部</small></summary>
+      <div id="assets"></div>
+    </details>
+    <details open>
+      <summary>消息分类<small id="category-choice">全部</small></summary>
+      <div id="categories"></div>
+    </details>
+  </aside>
   <main>
     <form>
       <input name="q" type="search" placeholder="搜索标题、摘要…" aria-label="关键词">
@@ -24,9 +41,34 @@
       <select name="score" aria-label="最低重要度"><option value="1">全部重要度</option><option value="2">2 分及以上</option><option value="3">3 分及以上</option><option value="4">4 分及以上</option><option value="5">仅 5 分</option></select>
       <button class="primary">查询</button>
       <button type="reset">重置</button>
-      <a id="export" href="/api/export">导出 CSV</a>
+      <a id="export" href="/api/export">导出消息 CSV</a>
+      <button id="export-following" type="button" hidden>导出关注 CSV</button>
     </form>
     <div class="status" id="status"></div>
+    <p id="storage-warning" hidden>浏览器存储不可用，关注更改仅在本页有效。</p>
+    <div id="watchlist" hidden></div>
+    <section id="subscriptions-panel" hidden>
+      <div class="subscription-heading">
+        <h2>订阅清单 <small id="feed-count"></small></h2>
+        <div class="subscription-actions">
+          <button id="add-subscription" type="button" aria-expanded="false" aria-controls="subscription-form">新增订阅</button>
+          <button class="primary" id="collect-all" type="button">一键抓取全部</button>
+        </div>
+      </div>
+      <form id="subscription-form" hidden>
+        <label>订阅名称<input name="source" type="text" maxlength="200" required></label>
+        <label>RSS 或 Atom 地址<input name="url" type="url" maxlength="4096" placeholder="https://example.com/feed.xml" required></label>
+        <button class="primary" type="submit">添加</button>
+        <button type="reset">取消</button>
+      </form>
+      <p id="subscription-message" role="status" hidden></p>
+      <div class="feed-table">
+        <table>
+          <thead><tr><th>订阅源</th><th>已抓取资讯数</th><th>上次抓取状态</th><th>上次抓取时间</th><th>操作</th></tr></thead>
+          <tbody id="feed-rows"></tbody>
+        </table>
+      </div>
+    </section>
     <div class="columns">
       <section>
         <div id="list"></div>
@@ -36,4 +78,13 @@
     </div>
   </main>
 </div>
+<dialog id="new-user">
+  <form method="post" id="create-user">
+    <h2>创建普通账号</h2>
+    <label>用户名<input name="username" pattern="[a-zA-Z0-9_.\-]{1,48}" placeholder="英文、数字、点、短横线或下划线" required></label>
+    <label>密码<input name="password" type="password" autocomplete="new-password" minlength="10" placeholder="至少 10 个字符" required></label>
+    <output role="status"></output>
+    <div><button type="button" id="cancel-user">关闭</button> <button class="primary">创建</button></div>
+  </form>
+</dialog>
 </body></html>
