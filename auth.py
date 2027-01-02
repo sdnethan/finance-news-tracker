@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import secrets
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from getpass import getpass
 from threading import BoundedSemaphore, Lock
@@ -33,17 +34,12 @@ class Credentials(BaseModel):
 hash_slots = BoundedSemaphore(2)
 
 
-def derive(password, salt, *, verify=None):
+def derive(password, salt):
     if not hash_slots.acquire(blocking=False):
         raise HTTPException(429, "登录繁忙，请稍后重试")
     try:
-        digest = hashlib.scrypt(password.encode(), salt=salt, n=2**15, r=8, p=3,
-                                maxmem=64 * 1024**2, dklen=32)
-        if verify is not None and not secrets.compare_digest(digest, verify):
-            # A failed check keeps its slot during cooldown, bounding retries over time.
-            time.sleep(3)
-            raise HTTPException(401, "用户名或密码错误")
-        return digest
+        return hashlib.scrypt(password.encode(), salt=salt, n=2**15, r=8, p=3,
+                              maxmem=64 * 1024**2, dklen=32)
     finally:
         hash_slots.release()
 
@@ -90,12 +86,29 @@ def admin(username: str = Depends(signed_in)):
         raise HTTPException(403, "仅 admin 可执行此操作")
 
 
+# Keep a bounded one-minute failure window per client in this single-process app.
+failures = OrderedDict()
+
+
 def login_user(db, credentials, request: Request, response: Response):
+    client = request.client.host if request.client else "unknown"
+    with session_lock:
+        recent = failures.get(client, [])
+        if len(recent) >= 5 and recent[0] > time.monotonic() - 60:
+            raise HTTPException(429, "登录失败次数过多，请稍后重试")
+
     row = db.execute(sa.select(accounts).where(
         accounts.c.username == credentials.username
     )).first()
-    derive(credentials.password, row.salt if row else bytes(16),
-           verify=row.password_hash if row else b"")
+    digest = derive(credentials.password, row.salt if row else bytes(16))
+    if not row or not secrets.compare_digest(digest, row.password_hash):
+        with session_lock:
+            now = time.monotonic()
+            recent = failures.pop(client, [])
+            failures[client] = [t for t in recent[-4:] if t > now - 60] + [now]
+            if len(failures) > 4096:
+                failures.popitem(last=False)
+        raise HTTPException(401, "用户名或密码错误")
     now = time.monotonic()
     token = secrets.token_urlsafe(32)
     with session_lock:

@@ -31,6 +31,7 @@ class PermissionTest(unittest.TestCase):
         main.app.dependency_overrides[main.database] = database
         self.addCleanup(main.app.dependency_overrides.clear)
         self.addCleanup(auth.sessions.clear)
+        self.addCleanup(auth.failures.clear)
         self.client = TestClient(main.app)
         self.addCleanup(self.client.close)
 
@@ -93,3 +94,16 @@ class PermissionTest(unittest.TestCase):
             self.assertEqual(error.exception.status_code, 404)
             self.assertIsNone(db.scalar(sa.select(auth.accounts.c.username).where(
                 auth.accounts.c.username == credentials.username)))
+
+    def test_failed_logins_only_throttle_the_originating_client(self):
+        body = {"username": "admin", "password": secrets.token_urlsafe(20)}
+        with patch("auth.derive", return_value=bytes(32)):
+            for _ in range(5):
+                self.assertEqual(self.client.post("/api/login", json=body).status_code, 401)
+        self.assertEqual(self.client.post("/api/login", json=body).status_code, 429)
+        body["password"] = self.password
+        other = TestClient(main.app, client=("192.0.2.2", 5000))
+        self.addCleanup(other.close)
+        self.assertEqual(other.post("/api/login", json=body).status_code, 200)
+        body["username"] = "other"
+        self.assertEqual(other.post("/api/users", json=body).status_code, 201)
